@@ -10,7 +10,9 @@ const {
   compileToZip,
   getRequiredInputs,
   applyInputs,
-  withDraftPlaceholders
+  withDraftPlaceholders,
+  extractSecurityMaterial,
+  redactSecurityMaterial
 } = require("@cpi-ai/compiler");
 
 const tenant = require("./cpi-tenant");
@@ -1172,6 +1174,82 @@ Return ONLY the complete compiler JSON.
   // Retries after actual compiler/factory/validation errors.
   // ============================================================
 
+  // ============================================================
+  // SECRETS
+  //
+  // Passwords the user typed in the prompt reach the AI (it extracts
+  // them into "securityMaterial"). From the moment the AI answers,
+  // they live ONLY in this server-side store, keyed by a draftId --
+  // never in a response to the browser, a log line, a retry prompt or
+  // a deployment record. Entries expire after SECRET_TTL_MS and are
+  // deleted once the credentials have been created.
+  // ============================================================
+
+  const SECRET_TTL_MS = 30 * 60 * 1000;
+
+  const secretStore = new Map();
+
+  let nextDraftId = 1;
+
+  function sweepSecrets() {
+    const now = Date.now();
+    for (const [id, entry] of secretStore) {
+      if (entry.expiresAt < now) {
+        secretStore.delete(id);
+      }
+    }
+  }
+
+  function storeSecrets(material) {
+    sweepSecrets();
+    const draftId = `d${Date.now().toString(36)}${nextDraftId++}`;
+    secretStore.set(draftId, {
+      material,
+      expiresAt: Date.now() + SECRET_TTL_MS
+    });
+    return draftId;
+  }
+
+  function takeSecrets(draftId) {
+    sweepSecrets();
+    return secretStore.get(draftId)?.material || null;
+  }
+
+  // Replaces every known password in any text with ********
+  function scrubText(text, passwords) {
+    let out = String(text ?? "");
+    for (const pw of passwords) {
+      if (pw && pw.length >= 3) {
+        out = out.split(pw).join("********");
+      }
+    }
+    return out;
+  }
+
+  // Passwords from AI JSON (before extraction) and from stored material
+  function passwordsIn(value) {
+    const list = Array.isArray(value) ? value : value?.securityMaterial;
+    return Array.isArray(list)
+      ? list.map(m => m?.password).filter(Boolean)
+      : [];
+  }
+
+  // Best effort on raw text: pull every "password": "..." value
+  function passwordsFromRaw(raw) {
+    const found = [];
+    for (const m of String(raw).matchAll(/"password"\s*:\s*"((?:[^"\\]|\\.)*)"/g)) {
+      try { found.push(JSON.parse(`"${m[1]}"`)); } catch { found.push(m[1]); }
+    }
+    return found;
+  }
+
+  // Safe-to-log copy of AI JSON: securityMaterial passwords masked
+  function redactJson(aiJson) {
+    return aiJson && typeof aiJson === "object"
+      ? redactSecurityMaterial(aiJson)
+      : aiJson;
+  }
+
   /*
    * The AI leaves environment-specific values (endpoint URLs, credential
    * names) empty -- the user selects them afterwards. Check the draft with
@@ -1179,10 +1257,17 @@ Return ONLY the complete compiler JSON.
    * compiler errors. The stand-ins are never compiled into a ZIP.
    */
   function draftFlowFromJson(aiJson) {
-    return fromJson(
-      withDraftPlaceholders(
+
+    // securityMaterial is validated here too, so a malformed or unused
+    // entry is reported to the AI as a compiler error and corrected by
+    // the retry loop. The extracted copy has no passwords left in it.
+    const { json } =
+      extractSecurityMaterial(
         normalizeResourceNames(aiJson)
-      )
+      );
+
+    return fromJson(
+      withDraftPlaceholders(json)
     );
   }
 
@@ -1252,7 +1337,10 @@ Return ONLY the complete compiler JSON.
         "\n===== RAW AI RESPONSE ====="
       );
 
-      console.log(raw);
+      // The raw reply can contain a password the user typed in the prompt
+      console.log(
+        scrubText(raw, passwordsFromRaw(raw))
+      );
 
       console.log(
         "===========================\n"
@@ -1334,7 +1422,7 @@ Return ONLY JSON.
 
       console.log(
         JSON.stringify(
-          aiJson,
+          redactJson(aiJson),
           null,
           2
         )
@@ -1390,7 +1478,7 @@ ${lastError}
 
 PREVIOUS JSON:
 ${JSON.stringify(
-  aiJson,
+  redactJson(aiJson),
   null,
   2
 )}
@@ -1470,7 +1558,7 @@ ${lastError}
 
 PREVIOUS JSON:
 ${JSON.stringify(
-  aiJson,
+  redactJson(aiJson),
   null,
   2
 )}
@@ -1568,7 +1656,7 @@ ${JSON.stringify(
 
 PREVIOUS JSON:
 ${JSON.stringify(
-  aiJson,
+  redactJson(aiJson),
   null,
   2
 )}
@@ -1645,13 +1733,27 @@ async function buildFlow(prompt) {
     // Normalize resource filenames before compiler factory
     // --------------------------------------------------------
 
+    // Credentials the prompt defined are pulled out first: they are
+    // created on the tenant (see createPendingSecurityMaterial), and the
+    // flow JSON that gets compiled, logged and stored never carries them.
+    const extracted =
+        extractSecurityMaterial(
+            normalizeResourceNames(aiJson)
+        );
+
     aiJson =
-        normalizeResourceNames(aiJson);
+        extracted.json;
+
+    const material =
+        extracted.material;
 
     // Environment values the AI left empty must be chosen by the user
     // first (draftFlow -> completeFlow) -- never compile a ZIP without them.
     const missing =
-        getRequiredInputs(aiJson);
+        getRequiredInputs(
+            aiJson,
+            { newMaterial: material }
+        );
 
     if (missing.length > 0) {
 
@@ -1692,7 +1794,8 @@ async function buildFlow(prompt) {
     return {
         aiJson,
         flow,
-        validation
+        validation,
+        material
     };
 }
 
@@ -1964,6 +2067,38 @@ async function buildFlow(prompt) {
     }
   );
 
+  // Password-free view of the credentials a prompt asked to create.
+  // `exists` tells the UI whether it must ask "reuse or overwrite".
+  async function summarizeNewCredentials(material, tenantConfigured) {
+
+    const summary = [];
+
+    for (const m of material) {
+
+      let exists = null;
+
+      if (tenantConfigured) {
+        try {
+          exists = await tenant.userCredentialExists(m.name);
+        } catch (error) {
+          console.error(
+            `Could not check whether "${m.name}" exists:`,
+            error.message
+          );
+        }
+      }
+
+      summary.push({
+        kind: m.kind,
+        name: m.name,
+        user: m.user,
+        exists
+      });
+    }
+
+    return summary;
+  }
+
   // ============================================================
   // DRAFT FLOW
   //
@@ -1987,15 +2122,29 @@ async function buildFlow(prompt) {
 
       try {
 
-        const draft =
-          normalizeResourceNames(
-            await generateCompilerJson(prompt)
+        // The AI puts credentials the user typed into "securityMaterial".
+        // Pull them out right away: from here on the browser only ever
+        // sees a password-free summary.
+        const { json: draft, material } =
+          extractSecurityMaterial(
+            normalizeResourceNames(
+              await generateCompilerJson(prompt)
+            )
           );
 
         const inputs =
           getRequiredInputs(
             draft,
-            { onlyMissing: false }
+            { onlyMissing: false, newMaterial: material }
+          );
+
+        const tenantConfigured =
+          tenant.isTenantConfigured();
+
+        const newCredentials =
+          await summarizeNewCredentials(
+            material,
+            tenantConfigured
           );
 
         return JSON.stringify({
@@ -2004,8 +2153,12 @@ async function buildFlow(prompt) {
             "AIGeneratedFlow",
           draft,
           inputs,
-          tenantConfigured:
-            tenant.isTenantConfigured()
+          draftId:
+            material.length > 0
+              ? storeSecrets(material)
+              : null,
+          newCredentials,
+          tenantConfigured
         });
 
       } catch (error) {
@@ -2091,6 +2244,10 @@ async function buildFlow(prompt) {
       let draft;
       let values;
 
+      // Credentials the prompt defined (created at deploy time, not here)
+      const material =
+        takeSecrets(req.data?.draftId) || [];
+
       try {
 
         draft =
@@ -2123,7 +2280,10 @@ async function buildFlow(prompt) {
           );
 
         const stillMissing =
-          getRequiredInputs(completed);
+          getRequiredInputs(
+            completed,
+            { newMaterial: material }
+          );
 
         if (stillMissing.length > 0) {
           return req.error(
@@ -2139,9 +2299,10 @@ async function buildFlow(prompt) {
           const credentialInputs =
             getRequiredInputs(
               completed,
-              { onlyMissing: false }
+              { onlyMissing: false, newMaterial: material }
             ).filter(i =>
-              tenant.SECURITY_MATERIAL_KINDS.includes(i.kind)
+              tenant.SECURITY_MATERIAL_KINDS.includes(i.kind) &&
+              !i.willBeCreated
             );
 
           for (const input of credentialInputs) {
@@ -2184,6 +2345,10 @@ async function buildFlow(prompt) {
             `${completed.name || "AIGeneratedFlow"}.zip`,
           compilerJson:
             completed,
+          // Created on deploy, not now: a downloaded ZIP references these
+          // names but they do not exist on the tenant until then.
+          pendingCredentials:
+            material.map(m => m.name),
           zipBase64:
             Buffer.from(zip).toString("base64")
         });
@@ -2329,6 +2494,22 @@ async function buildFlow(prompt) {
   }
 
   function updateDeployment(d, changes) {
+
+    // Last line of defence: nothing stored on a deployment (and so nothing
+    // the UI polls) may contain a password
+    const secrets = [
+      ...(d.pendingMaterial || []).map(m => m.password),
+      ...(d.knownPasswords || [])
+    ];
+
+    if (secrets.length > 0) {
+      for (const key of ["error", "errorDetail", "phase"]) {
+        if (typeof changes[key] === "string") {
+          changes[key] = scrubText(changes[key], secrets);
+        }
+      }
+    }
+
     Object.assign(d, changes, { updatedAt: new Date().toISOString() });
   }
 
@@ -2347,7 +2528,7 @@ ORIGINAL USER REQUEST:
 ${d.prompt}
 
 PREVIOUS COMPILER JSON:
-${JSON.stringify(last.aiJson, null, 2)}
+${JSON.stringify(redactJson(last.aiJson), null, 2)}
 
 SAP DEPLOYMENT ERROR:
 ${last.error}
@@ -2381,6 +2562,64 @@ Return ONLY JSON.
     return { aiJson, flow };
   }
 
+  // Creates the credentials this deployment still owes the tenant.
+  //
+  // d.pendingMaterial = [{ kind, name, user, password }]   (server-only)
+  // d.resolutions     = { "<name>": "reuse" | "overwrite" }
+  //
+  // A name that already exists needs an explicit decision from the
+  // user; without one the deployment stops instead of guessing. Names
+  // handled once are dropped, so a "Fix & Redeploy" attempt never
+  // creates (or asks about) the same credential twice.
+  async function createPendingSecurityMaterial(d) {
+
+    const pending =
+      d.pendingMaterial || [];
+
+    if (pending.length === 0) {
+      return;
+    }
+
+    if (!tenant.isTenantConfigured()) {
+      throw new Error(
+        "Cannot create the requested credentials: the CPI tenant API is not configured."
+      );
+    }
+
+    for (const m of [...pending]) {
+
+      updateDeployment(d, {
+        phase: `Creating credential "${m.name}" on the tenant...`
+      });
+
+      const exists =
+        await tenant.userCredentialExists(m.name);
+
+      if (!exists) {
+        await tenant.createUserCredential(m);
+      } else {
+
+        const choice =
+          (d.resolutions || {})[m.name];
+
+        if (choice === "overwrite") {
+          await tenant.updateUserCredential(m);
+        } else if (choice !== "reuse") {
+          throw new Error(
+            `A credential named "${m.name}" already exists on the tenant. ` +
+            `Choose to reuse it or overwrite it, then deploy again.`
+          );
+        }
+      }
+
+      d.pendingMaterial =
+        d.pendingMaterial.filter(x => x.name !== m.name);
+    }
+
+    // Nothing sensitive stays on the deployment record
+    d.pendingMaterial = [];
+  }
+
   async function runDeployment(d, prompt, prebuiltJson) {
 
     const attempt = { startedAt: new Date().toISOString() };
@@ -2399,10 +2638,25 @@ Return ONLY JSON.
 
       // A flow the user already generated/approved is deployed as is;
       // only fix attempts and prompt-only requests go through the AI.
-      const { aiJson, flow } =
+      const { aiJson, flow, material } =
         prebuiltJson
           ? compilePrebuilt(prebuiltJson)
           : await buildFlow(prompt);
+
+      // A prompt-only build found credentials in the prompt: they are
+      // owed to the tenant like the ones from draftFlow
+      if (material && material.length > 0) {
+        d.pendingMaterial = [
+          ...(d.pendingMaterial || []).filter(
+            x => !material.some(m => m.name === x.name)
+          ),
+          ...material
+        ];
+        d.knownPasswords = [
+          ...(d.knownPasswords || []),
+          ...material.map(m => m.password)
+        ];
+      }
 
       attempt.aiJson = aiJson;
 
@@ -2415,6 +2669,10 @@ Return ONLY JSON.
         flow.name = d.artifactName;
         aiJson.name = d.artifactName;
       }
+
+      // Credentials the prompt asked for are created BEFORE the flow is
+      // uploaded, so the flow never references one that is missing.
+      await createPendingSecurityMaterial(d);
 
       updateDeployment(d, { phase: "Compiling the iFlow ZIP..." });
 
@@ -2541,9 +2799,36 @@ Return ONLY JSON.
         return req.error(400, "Prompt is required");
       }
 
+      // Credentials the prompt defined, kept server-side only
+      let resolutions = {};
+
+      try {
+        resolutions =
+          JSON.parse(req.data?.resolutions || "{}");
+      } catch {
+        return req.error(400, "resolutions must be a JSON string");
+      }
+
+      const pendingMaterial =
+        takeSecrets(req.data?.draftId) || [];
+
+      if (req.data?.draftId && pendingMaterial.length === 0) {
+        return req.error(
+          400,
+          "The credentials for this draft are no longer available (the draft expired or the server restarted). Generate the flow again."
+        );
+      }
+
       const d = {
         deploymentId: String(nextDeploymentId++),
-        prompt: prompt || flowJson.name || "",
+        pendingMaterial,
+        knownPasswords: pendingMaterial.map(m => m.password),
+        resolutions,
+        // A password typed into the prompt must not be kept in history
+        prompt: scrubText(
+          prompt || flowJson.name || "",
+          pendingMaterial.map(m => m.password)
+        ),
         packageId:
           (req.data.packageId || "").trim() ||
           process.env.CPI_PACKAGE_ID ||
