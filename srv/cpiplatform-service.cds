@@ -99,10 +99,17 @@ service CPIService {
 
     // flowJson = compilerJson returned by completeFlow; when given, that
     // exact flow is deployed and the AI is not called again.
+    //
+    // draftId     = from draftFlow when the prompt defined new credentials;
+    //               they are created on the tenant just before the upload.
+    // resolutions = JSON { "<credentialName>": "reuse" | "overwrite" } for
+    //               names that already exist on the tenant.
     action deployFlow(
-        prompt    : LargeString,
-        packageId : String,
-        flowJson  : LargeString
+        prompt      : LargeString,
+        packageId   : String,
+        flowJson    : LargeString,
+        draftId     : String,
+        resolutions : String
     ) returns Deployment;
 
     action fixAndRedeploy(
@@ -140,9 +147,12 @@ service CPIService {
     ) returns String;
 
     // Approved draft + selections -> { fileName, zipBase64 } (JSON string)
+    // draftId = the id draftFlow returned when the prompt defined credentials
+    // (the passwords stay on the server, never in this call).
     action completeFlow(
-        draft  : LargeString,
-        inputs : LargeString
+        draft   : LargeString,
+        inputs  : LargeString,
+        draftId : String
     ) returns String;
 
     function downloadFlow(

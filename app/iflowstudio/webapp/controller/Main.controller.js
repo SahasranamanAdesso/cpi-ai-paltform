@@ -9,6 +9,8 @@ sap.ui.define([
     "sap/m/Input",
     "sap/m/ComboBox",
     "sap/m/MessageStrip",
+    "sap/m/RadioButton",
+    "sap/m/RadioButtonGroup",
     "sap/m/VBox",
     "sap/ui/core/ListItem"
 ], function (
@@ -22,6 +24,8 @@ sap.ui.define([
     Input,
     ComboBox,
     MessageStrip,
+    RadioButton,
+    RadioButtonGroup,
     VBox,
     ListItem
 ) {
@@ -382,7 +386,9 @@ sap.ui.define([
                     await this._postService("deployFlow", {
                         prompt: sPrompt,
                         packageId: oSetup.cpi.packageId || null,
-                        flowJson: oGenerated ? oGenerated.flowJson : null
+                        flowJson: oGenerated ? oGenerated.flowJson : null,
+                        draftId: oGenerated ? oGenerated.draftId : null,
+                        resolutions: oGenerated ? oGenerated.resolutions : null
                     })
                 );
 
@@ -661,16 +667,20 @@ sap.ui.define([
 
                 oViewModel.setProperty("/flowName", oResult.flowName);
 
+                // The form is only for what the prompt left out: fields still
+                // empty, plus a decision for each credential the prompt asked
+                // to create that already exists on the tenant.
                 const aMissing = oResult.inputs.filter(i => !i.currentValue);
+                const aClashes = (oResult.newCredentials || []).filter(c => c.exists === true);
 
-                if (aMissing.length > 0) {
+                if (aMissing.length > 0 || aClashes.length > 0) {
                     // Stays busy until the dialog is confirmed or cancelled (afterClose).
                     this._openInputsDialog(oResult);
                     return;
                 }
 
                 // Everything was stated in the prompt -- compile directly.
-                await this._completeAndDownload(oResult.draft, {});
+                await this._completeAndDownload(oResult, {}, {});
 
             } catch (error) {
                 console.error("Integration flow generation failed:", error);
@@ -688,11 +698,44 @@ sap.ui.define([
         _openInputsDialog: function (oDraftResult) {
 
             const oViewModel = this.getView().getModel("view");
+            // Credentials the prompt defines are created on deploy, so they
+            // are not asked for. Only fields that are still open are.
+            const aOpenInputs = oDraftResult.inputs.filter(i => !i.willBeCreated);
+            const aNewCredentials = oDraftResult.newCredentials || [];
+
             const oModel = new JSONModel({
-                inputs: oDraftResult.inputs.map(i => Object.assign({ value: i.currentValue, state: "None" }, i))
+                inputs: aOpenInputs.map(i => Object.assign({ value: i.currentValue, state: "None" }, i)),
+                // "reuse" is the safe default for a name that already exists
+                resolutions: aNewCredentials.reduce((o, c) => Object.assign(o, { [c.name]: "reuse" }), {})
             });
 
             const oContent = new VBox({ width: "100%" }).addStyleClass("sapUiSmallMargin");
+
+            aNewCredentials.forEach(oCred => {
+
+                oContent.addItem(new MessageStrip({
+                    text: oCred.exists === true
+                        ? `Credential "${oCred.name}" (user ${oCred.user}) already exists on the tenant.`
+                        : `New credential "${oCred.name}" (user ${oCred.user}) will be created on the tenant when you deploy.`,
+                    type: oCred.exists === true ? "Warning" : "Information",
+                    showIcon: true
+                }).addStyleClass("sapUiSmallMarginBottom"));
+
+                if (oCred.exists === true) {
+                    oContent.addItem(new RadioButtonGroup({
+                        columns: 2,
+                        selectedIndex: 0,
+                        select: (oEvent) => oModel.setProperty(
+                            `/resolutions/${oCred.name}`,
+                            oEvent.getParameter("selectedIndex") === 1 ? "overwrite" : "reuse"
+                        ),
+                        buttons: [
+                            new RadioButton({ text: "Use the existing one" }),
+                            new RadioButton({ text: "Overwrite with the new password" })
+                        ]
+                    }).addStyleClass("sapUiSmallMarginBottom"));
+                }
+            });
 
             if (!oDraftResult.tenantConfigured) {
                 oContent.addItem(new MessageStrip({
@@ -750,7 +793,7 @@ sap.ui.define([
                         }
                         oDialog.setBusy(true);
                         try {
-                            await this._completeAndDownload(oDraftResult.draft, oValues);
+                            await this._completeAndDownload(oDraftResult, oValues, oModel.getProperty("/resolutions"));
                             oDialog.close();
                         } catch (error) {
                             MessageBox.error(error.message || "Unable to compile the integration flow.");
@@ -809,10 +852,11 @@ sap.ui.define([
             return oValues;
         },
 
-        _completeAndDownload: async function (oDraft, oValues) {
+        _completeAndDownload: async function (oDraftResult, oValues, oResolutions) {
             const oResult = await this._callAction("completeFlow", {
-                draft: JSON.stringify(oDraft),
-                inputs: JSON.stringify(oValues)
+                draft: JSON.stringify(oDraftResult.draft),
+                inputs: JSON.stringify(oValues),
+                draftId: oDraftResult.draftId || null
             });
 
             const aBytes = Uint8Array.from(atob(oResult.zipBase64), c => c.charCodeAt(0));
@@ -828,11 +872,23 @@ sap.ui.define([
             // Deploy ships exactly this flow instead of regenerating it
             this._oGenerated = {
                 prompt: this._sDraftPrompt,
-                flowJson: JSON.stringify(oResult.compilerJson)
+                flowJson: JSON.stringify(oResult.compilerJson),
+                // Needed again at deploy time, when the credentials the
+                // prompt defined are created (the passwords stay on the server)
+                draftId: oDraftResult.draftId || null,
+                resolutions: JSON.stringify(oResolutions || {}),
+                pendingCredentials: oResult.pendingCredentials || []
             };
 
             this.getView().getModel("view").setProperty("/generated", true);
-            MessageToast.show("Integration flow ZIP downloaded successfully.");
+
+            const aPending = oResult.pendingCredentials || [];
+            MessageToast.show(
+                aPending.length
+                    ? `ZIP downloaded. It references ${aPending.join(", ")}, which only exists on the tenant after you deploy from here.`
+                    : "Integration flow ZIP downloaded successfully.",
+                aPending.length ? { duration: 6000 } : undefined
+            );
         },
 
         // ------------------------------------------------------------
