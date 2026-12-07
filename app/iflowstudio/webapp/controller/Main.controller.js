@@ -382,19 +382,23 @@ sap.ui.define([
                         ? this._oGenerated
                         : null;
 
+                if (!oGenerated) {
+                    // Nothing approved for this scenario yet: review it first, so
+                    // credentials and endpoints are decided before anything is deployed
+                    MessageToast.show("No generated flow for this scenario yet. Generating it for review first.");
+                    await this._reviewAndDeploy(sPrompt);
+                    return;
+                }
+
                 this._applyDeployment(
                     await this._postService("deployFlow", {
                         prompt: sPrompt,
                         packageId: oSetup.cpi.packageId || null,
-                        flowJson: oGenerated ? oGenerated.flowJson : null,
-                        draftId: oGenerated ? oGenerated.draftId : null,
-                        resolutions: oGenerated ? oGenerated.resolutions : null
+                        flowJson: oGenerated.flowJson,
+                        draftId: oGenerated.draftId,
+                        resolutions: oGenerated.resolutions
                     })
                 );
-
-                if (!oGenerated) {
-                    MessageToast.show("No generated flow for this scenario, generating a new one to deploy.");
-                }
 
                 this.byId("deployPanel").getDomRef()?.scrollIntoView({ behavior: "smooth" });
 
@@ -670,10 +674,7 @@ sap.ui.define([
                 // The form is only for what the prompt left out: fields still
                 // empty, plus a decision for each credential the prompt asked
                 // to create that already exists on the tenant.
-                const aMissing = oResult.inputs.filter(i => !i.currentValue);
-                const aClashes = (oResult.newCredentials || []).filter(c => c.exists === true);
-
-                if (aMissing.length > 0 || aClashes.length > 0) {
+                if (this._needsDecisions(oResult)) {
                     // Stays busy until the dialog is confirmed or cancelled (afterClose).
                     this._openInputsDialog(oResult);
                     return;
@@ -695,18 +696,21 @@ sap.ui.define([
         // "Complete configuration" dialog
         // ------------------------------------------------------------
 
-        _openInputsDialog: function (oDraftResult) {
+        _openInputsDialog: function (oDraftResult, sMode) {
 
             const oViewModel = this.getView().getModel("view");
             // Credentials the prompt defines are created on deploy, so they
             // are not asked for. Only fields that are still open are.
             const aOpenInputs = oDraftResult.inputs.filter(i => !i.willBeCreated);
             const aNewCredentials = oDraftResult.newCredentials || [];
+            const aClashes = aNewCredentials.filter(c => c.exists === true);
 
+            // One entry per name that already exists; the radio buttons write
+            // their choice here, addressed by position (names are never paths)
             const oModel = new JSONModel({
                 inputs: aOpenInputs.map(i => Object.assign({ value: i.currentValue, state: "None" }, i)),
                 // "reuse" is the safe default for a name that already exists
-                resolutions: aNewCredentials.reduce((o, c) => Object.assign(o, { [c.name]: "reuse" }), {})
+                clashes: aClashes.map(c => ({ name: c.name, resolution: "reuse" }))
             });
 
             const oContent = new VBox({ width: "100%" }).addStyleClass("sapUiSmallMargin");
@@ -722,11 +726,12 @@ sap.ui.define([
                 }).addStyleClass("sapUiSmallMarginBottom"));
 
                 if (oCred.exists === true) {
+                    const iClash = aClashes.indexOf(oCred);
                     oContent.addItem(new RadioButtonGroup({
                         columns: 2,
                         selectedIndex: 0,
                         select: (oEvent) => oModel.setProperty(
-                            `/resolutions/${oCred.name}`,
+                            `/clashes/${iClash}/resolution`,
                             oEvent.getParameter("selectedIndex") === 1 ? "overwrite" : "reuse"
                         ),
                         buttons: [
@@ -784,7 +789,7 @@ sap.ui.define([
                 contentWidth: "36rem",
                 content: [oContent],
                 beginButton: new Button({
-                    text: "Generate ZIP",
+                    text: sMode === "deploy" ? "Deploy" : "Generate ZIP",
                     type: "Emphasized",
                     press: async () => {
                         const oValues = this._collectInputs(oModel);
@@ -793,7 +798,12 @@ sap.ui.define([
                         }
                         oDialog.setBusy(true);
                         try {
-                            await this._completeAndDownload(oDraftResult, oValues, oModel.getProperty("/resolutions"));
+                            const oResolutions = this._collectResolutions(oModel);
+                            if (sMode === "deploy") {
+                                await this._completeAndDeploy(oDraftResult, oValues, oResolutions);
+                            } else {
+                                await this._completeAndDownload(oDraftResult, oValues, oResolutions);
+                            }
                             oDialog.close();
                         } catch (error) {
                             MessageBox.error(error.message || "Unable to compile the integration flow.");
@@ -815,6 +825,59 @@ sap.ui.define([
             oDialog.setModel(oModel);
             this.getView().addDependent(oDialog);
             oDialog.open();
+        },
+
+        // True when the user has to decide something before the flow can be
+        // completed: an open field, or a credential that already exists
+        _needsDecisions: function (oDraftResult) {
+            const aMissing = oDraftResult.inputs.filter(i => !i.currentValue && !i.willBeCreated);
+            const aClashes = (oDraftResult.newCredentials || []).filter(c => c.exists === true);
+            return aMissing.length > 0 || aClashes.length > 0;
+        },
+
+        // Deploy without an approved flow: draft it, then ask only what is open
+        _reviewAndDeploy: async function (sPrompt) {
+
+            const oDraft = await this._callAction("draftFlow", { prompt: sPrompt });
+            this._sDraftPrompt = sPrompt;
+
+            if (this._needsDecisions(oDraft)) {
+                this._openInputsDialog(oDraft, "deploy");
+                return;
+            }
+
+            await this._completeAndDeploy(oDraft, {}, {});
+        },
+
+        // { "<credential name>": "reuse" | "overwrite" } for the existing names
+        _collectResolutions: function (oModel) {
+            return (oModel.getProperty("/clashes") || []).reduce(
+                (o, c) => Object.assign(o, { [c.name]: c.resolution }),
+                {}
+            );
+        },
+
+        _completeAndDeploy: async function (oDraftResult, oValues, oResolutions) {
+
+            const oCompleted = await this._callAction("completeFlow", {
+                draft: JSON.stringify(oDraftResult.draft),
+                inputs: JSON.stringify(oValues),
+                draftId: oDraftResult.draftId || null
+            });
+
+            const oSetup = this._setupModel().getData();
+
+            this._applyDeployment(
+                await this._postService("deployFlow", {
+                    prompt: this._sDraftPrompt,
+                    packageId: oSetup.cpi.packageId || null,
+                    flowJson: JSON.stringify(oCompleted.compilerJson),
+                    draftId: oDraftResult.draftId || null,
+                    resolutions: JSON.stringify(oResolutions || {})
+                })
+            );
+
+            this.byId("deployPanel").getDomRef()?.scrollIntoView({ behavior: "smooth" });
         },
 
         _loadSecurityMaterial: async function (sKind, oCombo) {

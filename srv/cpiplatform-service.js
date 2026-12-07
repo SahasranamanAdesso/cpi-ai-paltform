@@ -10,10 +10,15 @@ const {
   compileToZip,
   getRequiredInputs,
   applyInputs,
-  withDraftPlaceholders,
+  withDraftPlaceholders
+} = require("@cpi-ai/compiler");
+
+// Not provided by @cpi-ai/compiler: credentials from the prompt are
+// handled by the platform itself (see srv/security-material.js)
+const {
   extractSecurityMaterial,
   redactSecurityMaterial
-} = require("@cpi-ai/compiler");
+} = require("./security-material");
 
 const tenant = require("./cpi-tenant");
 const { CpiDeployer } = require("@david10ten/deployer");
@@ -524,6 +529,52 @@ However, if the compiler rejects multiple ProcessCall
 instances, do not repeatedly regenerate the same structure.
 Use an alternative supported representation.
 
+ENVIRONMENT VALUES
+
+Endpoint URLs, hosts, credential names, keystore aliases and data
+source aliases are environment-specific (see environmentInputs in the
+compiler capabilities). Fill them ONLY with the exact value the user
+states. Otherwise leave them as "". NEVER invent them.
+
+Still set "authentication" (e.g. "Basic", "OAuth2") so the right kind
+of credential is requested.
+
+
+USERNAMES AND PASSWORDS IN THE REQUEST
+
+When the user gives a user name and a password for an endpoint, do NOT
+put the password into the flow. Report it in the top-level
+"securityMaterial" array instead:
+
+"securityMaterial": [
+  {
+    "kind": "UserCredential",
+    "name": "CAP_Creds",
+    "user": "api-user",
+    "password": "the password exactly as the user typed it",
+    "description": "Basic authentication for CAP"
+  }
+]
+
+Rules:
+
+- "kind" is always "UserCredential".
+- "name" is the credential name the user gave, or a short name derived
+  from the endpoint. Use only letters, digits, "_", "-" and ".".
+- The adapter or component that calls that endpoint sets
+  "credentialName" to exactly the same name and "authentication" to
+  "Basic".
+- The password appears ONLY in securityMaterial[].password. Never put
+  it in a config value, name, description, resource, comment or
+  connection, and never repeat it anywhere else.
+- Do not invent users or passwords. If the user gives no password,
+  do not create a securityMaterial entry and leave credentialName "".
+- Every securityMaterial entry must be used by a credentialName.
+- If an earlier JSON shows a password as ********, that is only a
+  mask. Take the real password from the user's request.
+- Omit "securityMaterial" when the request has no credentials.
+
+
 URL RULES
 
 URLs MUST be plain strings.
@@ -561,6 +612,9 @@ Before returning JSON, verify:
 - No unsupported resource types are invented.
 - No ScriptCollection is invented.
 - No Markdown URLs remain.
+- Every password appears only in securityMaterial[].password.
+- Every securityMaterial entry is referenced by a credentialName.
+- Environment values the user did not state are "".
 - The result can be consumed directly by fromJson().
 
 Return ONLY the complete compiler JSON.
@@ -1181,8 +1235,8 @@ Return ONLY the complete compiler JSON.
   // them into "securityMaterial"). From the moment the AI answers,
   // they live ONLY in this server-side store, keyed by a draftId --
   // never in a response to the browser, a log line, a retry prompt or
-  // a deployment record. Entries expire after SECRET_TTL_MS and are
-  // deleted once the credentials have been created.
+  // a deployment record. Entries expire after SECRET_TTL_MS. They are
+  // kept until then so a second deploy of the same draft still has them.
   // ============================================================
 
   const SECRET_TTL_MS = 30 * 60 * 1000;
@@ -1750,10 +1804,7 @@ async function buildFlow(prompt) {
     // Environment values the AI left empty must be chosen by the user
     // first (draftFlow -> completeFlow) -- never compile a ZIP without them.
     const missing =
-        getRequiredInputs(
-            aiJson,
-            { newMaterial: material }
-        );
+        getRequiredInputs(aiJson);
 
     if (missing.length > 0) {
 
@@ -1825,8 +1876,9 @@ async function buildFlow(prompt) {
             prompt
           );
 
+        // Passwords stay on the server: the browser only gets the masked copy
         return JSON.stringify(
-          aiJson
+          redactSecurityMaterial(aiJson)
         );
 
       } catch (error) {
@@ -2067,6 +2119,22 @@ async function buildFlow(prompt) {
     }
   );
 
+  // Names of the credentials a prompt asks to create on the tenant
+  function createdCredentialNames(material) {
+    return new Set((material || []).map(m => m.name));
+  }
+
+  // Adds willBeCreated to each input whose value is a credential the
+  // prompt defines. Those are created on deploy, so the UI does not ask.
+  function markCreatedInputs(inputs, material) {
+    const created = createdCredentialNames(material);
+    return inputs.map(i => ({
+      ...i,
+      willBeCreated:
+        i.kind === "UserCredential" && created.has(i.currentValue)
+    }));
+  }
+
   // Password-free view of the credentials a prompt asked to create.
   // `exists` tells the UI whether it must ask "reuse or overwrite".
   async function summarizeNewCredentials(material, tenantConfigured) {
@@ -2133,9 +2201,12 @@ async function buildFlow(prompt) {
           );
 
         const inputs =
-          getRequiredInputs(
-            draft,
-            { onlyMissing: false, newMaterial: material }
+          markCreatedInputs(
+            getRequiredInputs(
+              draft,
+              { onlyMissing: false }
+            ),
+            material
           );
 
         const tenantConfigured =
@@ -2271,6 +2342,15 @@ async function buildFlow(prompt) {
         );
       }
 
+      // A draft with credentials always has a draftId, so an empty store
+      // means they expired: do not produce a ZIP that would lose them
+      if (req.data?.draftId && material.length === 0) {
+        return req.error(
+          400,
+          "The credentials for this draft are no longer available (the draft expired or the server restarted). Generate the flow again."
+        );
+      }
+
       try {
 
         const completed =
@@ -2280,10 +2360,7 @@ async function buildFlow(prompt) {
           );
 
         const stillMissing =
-          getRequiredInputs(
-            completed,
-            { newMaterial: material }
-          );
+          getRequiredInputs(completed);
 
         if (stillMissing.length > 0) {
           return req.error(
@@ -2294,15 +2371,19 @@ async function buildFlow(prompt) {
         }
 
         // Selected credentials must actually exist on the tenant.
+        // Credentials the prompt defines are created on deploy instead.
         if (tenant.isTenantConfigured()) {
+
+          const created =
+            createdCredentialNames(material);
 
           const credentialInputs =
             getRequiredInputs(
               completed,
-              { onlyMissing: false, newMaterial: material }
+              { onlyMissing: false }
             ).filter(i =>
               tenant.SECURITY_MATERIAL_KINDS.includes(i.kind) &&
-              !i.willBeCreated
+              !created.has(i.currentValue)
             );
 
           for (const input of credentialInputs) {

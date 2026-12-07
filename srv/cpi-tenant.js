@@ -129,6 +129,15 @@ function requireCreds() {
   return creds;
 }
 
+// Set-Cookie lines carry attributes (Path, HttpOnly, ...). Only the
+// name=value pairs are sent back, joined the way a Cookie header expects.
+function cookieHeader(setCookie) {
+  return [].concat(setCookie || [])
+    .map((line) => String(line).split(";")[0].trim())
+    .filter(Boolean)
+    .join("; ");
+}
+
 async function writeHeaders(creds) {
   const token = await getAccessToken(creds);
   const handshake = await axios.get(`${creds.apiBaseUrl}/api/v1/UserCredentials`, {
@@ -137,7 +146,7 @@ async function writeHeaders(creds) {
   return {
     Authorization: `Bearer ${token}`,
     "X-CSRF-Token": handshake.headers["x-csrf-token"],
-    Cookie: handshake.headers["set-cookie"],
+    Cookie: cookieHeader(handshake.headers["set-cookie"]),
     "Content-Type": "application/json",
     Accept: "application/json"
   };

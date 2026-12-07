@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "dependencies": {
     "@cap-js/hana": "^2",
-    "@cpi-ai/compiler": "github:SahasranamanAdesso/cpi-ai-compiler#Work-on-Parameters-and-Remaining-Components",
+    "@cpi-ai/compiler": "github:SahasranamanAdesso/cpi-ai-compiler#ad9b8ea2d110f2cd861950c0384f2002e4e90350",
     "@david10ten/deployer": "github:SahasranamanAdesso/cpi-ai-deployer#work-branch",
     "@sap/cds": "^9",
     "@sap/xssec": "^4",
@@ -19,6 +19,7 @@
   },
   "scripts": {
     "start": "cds-serve",
+    "test": "node test-compiler.js && node --test test/security-material.test.js",
     "watch-iflowstudio": "cds watch --open iflowstudio/index.html?sap-ui-xx-viewCache=false --livereload false",
     "undeploy": "cf undeploy cpi-ai-platform --delete-services --delete-service-keys --delete-service-brokers",
     "build": "rimraf resources mta_archives && mbt build --mtar archive",
