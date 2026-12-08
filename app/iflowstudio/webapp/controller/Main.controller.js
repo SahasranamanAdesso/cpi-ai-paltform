@@ -12,6 +12,7 @@ sap.ui.define([
     "sap/m/RadioButton",
     "sap/m/RadioButtonGroup",
     "sap/m/VBox",
+    "sap/m/Image",
     "sap/ui/core/ListItem",
     // Registers the <cpi-iflow-viewer> element used for the flow preview
     "iflowstudio/lib/iflow-viewer"
@@ -29,6 +30,7 @@ sap.ui.define([
     RadioButton,
     RadioButtonGroup,
     VBox,
+    Image,
     ListItem,
     IflowViewer
 ) {
@@ -79,9 +81,11 @@ sap.ui.define([
 
             this.getView().setModel(
                 new JSONModel({
+                    scenario: "",
                     generating: false,
                     generated: false,
                     flowName: "",
+                    generatedAt: "",
                     previewHtml: "",
                     generatedMessage: "",
                     generatedMessageType: "Success",
@@ -731,10 +735,16 @@ sap.ui.define([
 
                 oReader.onload = () => {
                     const sDataUrl = oReader.result;
+                    const sMediaType = this._mediaTypeOf(oFile);
+                    const sExt = (sMediaType || "").replace("image/", "").toUpperCase() || "IMG";
+                    const sSize = oFile.size >= 1024 * 1024
+                        ? `${(oFile.size / (1024 * 1024)).toFixed(1)} MB`
+                        : `${Math.max(1, Math.round(oFile.size / 1024))} KB`;
                     resolve({
                         name: oFile.name,
-                        mediaType: this._mediaTypeOf(oFile),
+                        mediaType: sMediaType,
                         size: oFile.size,
+                        metaText: `${sExt} · ${sSize}`,
                         // Base64 without the "data:...;base64," prefix
                         data: sDataUrl.slice(sDataUrl.indexOf(",") + 1),
                         dataUrl: sDataUrl
@@ -756,6 +766,45 @@ sap.ui.define([
             const aImages = oViewModel.getProperty("/images").slice();
             aImages.splice(iIndex, 1);
             oViewModel.setProperty("/images", aImages);
+        },
+
+        onPreviewImage: function (oEvent) {
+            const oCtx = oEvent.getSource().getBindingContext("view");
+            const oImg = oCtx && oCtx.getObject();
+            if (!oImg) {
+                return;
+            }
+            const oDialog = new Dialog({
+                title: oImg.name || "Attached image",
+                contentWidth: "44rem",
+                resizable: true,
+                draggable: true,
+                content: [
+                    new VBox({
+                        alignItems: "Center",
+                        items: [
+                            new Image({
+                                src: oImg.dataUrl,
+                                alt: oImg.name,
+                                densityAware: false,
+                                width: "100%"
+                            })
+                        ]
+                    }).addStyleClass("sapUiSmallMargin")
+                ],
+                endButton: new Button({
+                    text: "Close",
+                    press: () => oDialog.close()
+                }),
+                afterClose: () => oDialog.destroy()
+            });
+            oDialog.open();
+        },
+
+        onClearScenario: function () {
+            const oViewModel = this.getView().getModel("view");
+            oViewModel.setProperty("/scenario", "");
+            oViewModel.setProperty("/images", []);
         },
 
         // JSON list for draftFlow, or null when nothing is attached
@@ -1087,6 +1136,7 @@ sap.ui.define([
 
             const oViewModel = this.getView().getModel("view");
             this._previewSeq = (this._previewSeq || 0) + 1;
+            oViewModel.setProperty("/generatedAt", new Date().toLocaleString());
             oViewModel.setProperty("/previewHtml", this._previewMarkup(oResult.preview));
             oViewModel.setProperty("/generated", true);
 

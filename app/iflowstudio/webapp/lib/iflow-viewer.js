@@ -3,7 +3,7 @@
  *
  * Adapted from the cpi-ai-viewer project's reference ui/iflow-viewer.js.
  * Shows the rearranged iFlow SVG the server returns (see srv/lib/iflow-viewer),
- * with zoom, drag-to-pan, node selection with details, and the .iflw XML tab.
+ * with zoom, drag-to-pan, node selection with floating details card, and .iflw XML tab.
  *
  * Loaded as a UI5 module so the controller can require it:
  *   sap.ui.require(["iflowstudio/lib/iflow-viewer"], ...)
@@ -43,61 +43,179 @@ sap.ui.define([], function () {
             this._tab = "diagram";
             this._zoom = 1;
             this._selectedId = null;
+            this._detailsOpen = true;
             this._drag = null;
 
             this.shadowRoot.innerHTML = `
                 <style>
-                    :host { display: block; font-family: Arial, "Segoe UI", sans-serif; color: #1d2d3e; }
+                    :host { display: block; font-family: "72", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #0f172a; }
                     * { box-sizing: border-box; }
                     [hidden] { display: none !important; }
-                    .shell { border: 1px solid #d9e0e7; border-radius: 8px; background: #fff; overflow: hidden; }
-                    .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; padding: 8px 12px; background: #f8fafc; border-bottom: 1px solid #d9e0e7; }
-                    .group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-                    button { font: inherit; font-size: 12px; padding: 5px 10px; border: 1px solid #cfd8e3; border-radius: 5px; background: #fff; color: #1d2d3e; cursor: pointer; font-weight: 600; }
-                    button:hover { border-color: #0070f2; }
-                    button.active { background: #ebf5ff; border-color: #0070f2; color: #0070f2; }
-                    button:focus-visible { outline: 2px solid #0070f2; outline-offset: 2px; }
-                    .zoomLabel { font-size: 12px; min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
-                    .body { display: grid; grid-template-columns: minmax(0, 1fr) 260px; }
-                    .body.noDetails { grid-template-columns: minmax(0, 1fr); }
-                    .viewport { height: 520px; overflow: auto; background: #fcfcfd; background-image: radial-gradient(#dde3ea 1px, transparent 1px); background-size: 18px 18px; cursor: grab; }
+                    .shell { border: 1px solid #e2e8f0; border-radius: 10px; background: #ffffff; overflow: hidden; }
+                    .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; padding: 0 14px; min-height: 46px; background: #f8fafc; border-bottom: 1px solid #e2e8f0; }
+                    .tabs { display: flex; gap: 4px; align-items: stretch; height: 46px; }
+                    .tabBtn {
+                        font: inherit;
+                        font-size: 13px;
+                        font-weight: 500;
+                        display: inline-flex;
+                        align-items: center;
+                        gap: 6px;
+                        padding: 0 12px;
+                        border: none;
+                        border-bottom: 2px solid transparent;
+                        border-radius: 0;
+                        background: transparent;
+                        color: #64748b;
+                        cursor: pointer;
+                        transition: color 0.15s ease, border-color 0.15s ease;
+                    }
+                    .tabBtn:hover { color: #0f172a; }
+                    .tabBtn.active { color: #2563eb; border-bottom-color: #2563eb; font-weight: 600; }
+                    .tabBtn:focus-visible { outline: 2px solid #2563eb; outline-offset: -2px; }
+                    .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 0; }
+                    .zoomSegmented {
+                        display: inline-flex;
+                        align-items: center;
+                        background: #ffffff;
+                        border: 1px solid #e2e8f0;
+                        border-radius: 7px;
+                        overflow: hidden;
+                    }
+                    .zoomSegmented button {
+                        font: inherit;
+                        font-size: 12px;
+                        font-weight: 600;
+                        padding: 5px 10px;
+                        border: none;
+                        border-right: 1px solid #e2e8f0;
+                        background: #ffffff;
+                        color: #334155;
+                        cursor: pointer;
+                        transition: background 0.15s ease, color 0.15s ease;
+                    }
+                    .zoomSegmented button:last-child { border-right: none; }
+                    .zoomSegmented button:hover { background: #f1f5f9; color: #0f172a; }
+                    .zoomSegmented button:focus-visible { outline: 2px solid #2563eb; outline-offset: -2px; }
+                    .zoomLabel { font-size: 12px; font-weight: 600; min-width: 48px; text-align: center; font-variant-numeric: tabular-nums; color: #334155; padding: 0 6px; border-right: 1px solid #e2e8f0; }
+                    .toggleDetailsBtn {
+                        font: inherit;
+                        font-size: 12px;
+                        font-weight: 600;
+                        padding: 5px 10px;
+                        border: 1px solid #e2e8f0;
+                        border-radius: 7px;
+                        background: #ffffff;
+                        color: #334155;
+                        cursor: pointer;
+                    }
+                    .toggleDetailsBtn:hover { border-color: #cbd5e1; background: #f8fafc; }
+                    .toggleDetailsBtn.active { background: #eff6ff; border-color: #bfdbfe; color: #2563eb; }
+                    .body { position: relative; background: #fcfdff; }
+                    .viewport {
+                        height: 500px;
+                        overflow: auto;
+                        padding: 24px;
+                        background-color: #fcfdff;
+                        background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
+                        background-size: 18px 18px;
+                        cursor: grab;
+                    }
+                    .viewport.withDetails {
+                        padding-right: 284px;
+                    }
                     .viewport.dragging { cursor: grabbing; user-select: none; }
                     .viewport svg { display: block; margin: 0 auto; }
                     svg g[data-bpmn-id] { cursor: pointer; }
-                    svg g.selected > rect, svg g.selected > polygon, svg g.selected > circle, svg g.selected > path { stroke: #0070f2; stroke-width: 3 !important; }
-                    .details { border-left: 1px solid #d9e0e7; padding: 12px; font-size: 12px; overflow: auto; max-height: 520px; background: #fafbfc; }
-                    .details h3 { margin: 0 0 8px; font-size: 13px; }
-                    .details dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; margin: 0; }
-                    .details dt { color: #5f6b7a; }
-                    .details dd { margin: 0; word-break: break-word; }
-                    .details .hint { color: #5f6b7a; }
-                    pre { margin: 0; padding: 12px; max-height: 520px; overflow: auto; background: #0f172a; color: #e2e8f0; font: 12px/1.5 Consolas, monospace; }
-                    .empty { padding: 2rem; text-align: center; color: #5f6b7a; }
-                    .meta { padding: 8px 12px; font-size: 12px; border-top: 1px solid #d9e0e7; background: #fafbfc; color: #354b63; }
-                    @media (max-width: 720px) {
-                        .body { grid-template-columns: minmax(0, 1fr); }
-                        .details { border-left: 0; border-top: 1px solid #d9e0e7; max-height: none; }
+                    svg g.selected > rect, svg g.selected > polygon, svg g.selected > circle, svg g.selected > path {
+                        stroke: #2563eb !important;
+                        stroke-width: 2.75 !important;
+                    }
+                    .details {
+                        position: absolute;
+                        top: 14px;
+                        right: 14px;
+                        width: 256px;
+                        max-height: calc(100% - 28px);
+                        overflow: auto;
+                        padding: 12px 14px;
+                        font-size: 12px;
+                        background: rgba(255, 255, 255, 0.96);
+                        backdrop-filter: blur(8px);
+                        border: 1px solid #e2e8f0;
+                        border-radius: 10px;
+                        box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+                        z-index: 2;
+                    }
+                    .detailsHeader { display: flex; align-items: center; justify-content: space-between; margin: 0 0 10px; padding-bottom: 8px; border-bottom: 1px solid #f1f5f9; }
+                    .detailsHeader h3 { margin: 0; font-size: 13px; font-weight: 600; color: #0f172a; }
+                    .detailsClose {
+                        border: none;
+                        background: transparent;
+                        color: #64748b;
+                        font-size: 15px;
+                        line-height: 1;
+                        padding: 2px 5px;
+                        border-radius: 4px;
+                        cursor: pointer;
+                    }
+                    .detailsClose:hover { background: #f1f5f9; color: #0f172a; }
+                    .details dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0; }
+                    .details dt { color: #64748b; font-weight: 500; }
+                    .details dd { margin: 0; color: #0f172a; font-weight: 500; word-break: break-word; }
+                    .details .hint { margin: 0; color: #64748b; line-height: 1.45; }
+                    pre { margin: 0; padding: 14px; max-height: 500px; overflow: auto; background: #0f172a; color: #e2e8f0; font: 12px/1.55 Consolas, "SFMono-Regular", monospace; }
+                    .empty { padding: 3rem 1.5rem; text-align: center; color: #64748b; font-size: 13px; }
+                    .meta {
+                        display: flex;
+                        flex-wrap: wrap;
+                        justify-content: space-between;
+                        gap: 8px;
+                        padding: 8px 14px;
+                        font-size: 12px;
+                        border-top: 1px solid #e2e8f0;
+                        background: #f8fafc;
+                        color: #475569;
+                    }
+                    @media (max-width: 768px) {
+                        .viewport,
+                        .viewport.withDetails { height: 380px; padding: 16px; }
+                        .details {
+                            position: static;
+                            width: auto;
+                            max-height: none;
+                            border: none;
+                            border-top: 1px solid #e2e8f0;
+                            border-radius: 0;
+                            box-shadow: none;
+                        }
                     }
                 </style>
                 <div class="shell">
                     <div class="bar">
-                        <div class="group">
-                            <button type="button" data-tab="diagram" class="active">Rearranged iFlow</button>
-                            <button type="button" data-tab="xml">.iflw XML</button>
+                        <div class="tabs" role="tablist">
+                            <button type="button" data-tab="diagram" class="tabBtn active" role="tab" aria-selected="true">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="15" width="6" height="6" rx="1"/><path d="M9 6h4a2 2 0 0 1 2 2v7"/></svg>
+                                Rearranged iFlow
+                            </button>
+                            <button type="button" data-tab="xml" class="tabBtn" role="tab" aria-selected="false">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+                                .iflw XML
+                            </button>
                         </div>
-                        <div class="group" id="zoomGroup">
-                            <button type="button" id="zOut" aria-label="Zoom out">−</button>
-                            <span id="zLbl" class="zoomLabel" aria-live="polite">100%</span>
-                            <button type="button" id="zIn" aria-label="Zoom in">+</button>
-                            <button type="button" id="zReset">Reset</button>
+                        <div class="controls" id="zoomGroup">
+                            <div class="zoomSegmented">
+                                <button type="button" id="zOut" aria-label="Zoom out">&minus;</button>
+                                <span id="zLbl" class="zoomLabel" aria-live="polite">100%</span>
+                                <button type="button" id="zIn" aria-label="Zoom in">+</button>
+                                <button type="button" id="zReset">Reset</button>
+                            </div>
+                            <button type="button" id="toggleDetails" class="toggleDetailsBtn active" title="Toggle node details panel">Details</button>
                         </div>
                     </div>
                     <div id="diagramPane" class="body">
                         <div id="viewport" class="viewport"></div>
-                        <aside id="details" class="details">
-                            <h3>Node details</h3>
-                            <p class="hint">Select a step, event or flow to see its details.</p>
-                        </aside>
+                        <aside id="details" class="details"></aside>
                     </div>
                     <pre id="xmlPane" hidden></pre>
                     <div id="meta" class="meta">No rearranged iFlow loaded yet.</div>
@@ -108,13 +226,21 @@ sap.ui.define([], function () {
             root.querySelectorAll("button[data-tab]").forEach(btn => {
                 btn.addEventListener("click", () => {
                     this._tab = btn.dataset.tab;
-                    root.querySelectorAll("button[data-tab]").forEach(b => b.classList.toggle("active", b === btn));
+                    root.querySelectorAll("button[data-tab]").forEach(b => {
+                        const isActive = b === btn;
+                        b.classList.toggle("active", isActive);
+                        b.setAttribute("aria-selected", String(isActive));
+                    });
                     this._render();
                 });
             });
             root.getElementById("zIn").addEventListener("click", () => this._setZoom(this._zoom * 1.2));
             root.getElementById("zOut").addEventListener("click", () => this._setZoom(this._zoom / 1.2));
             root.getElementById("zReset").addEventListener("click", () => this._setZoom(1));
+            root.getElementById("toggleDetails").addEventListener("click", () => {
+                this._detailsOpen = !this._detailsOpen;
+                this._syncDetailsVisibility();
+            });
 
             const viewport = root.getElementById("viewport");
             viewport.addEventListener("pointerdown", e => this._onPointerDown(e));
@@ -141,7 +267,19 @@ sap.ui.define([], function () {
         setPreview(preview) {
             this._preview = preview && preview.svg ? preview : null;
             this._selectedId = null;
+            this._detailsOpen = true;
             this._render();
+        }
+
+        _syncDetailsVisibility() {
+            const root = this.shadowRoot;
+            const panel = root.getElementById("details");
+            const viewport = root.getElementById("viewport");
+            const btn = root.getElementById("toggleDetails");
+            const show = this._detailsOpen && !!this._preview;
+            panel.hidden = !show;
+            viewport.classList.toggle("withDetails", show);
+            btn.classList.toggle("active", this._detailsOpen);
         }
 
         _setZoom(value) {
@@ -195,7 +333,11 @@ sap.ui.define([], function () {
 
             // A click (not a pan): select the node under the pointer, if any
             const target = e.target instanceof Element ? e.target.closest("g[data-bpmn-id]") : null;
-            this._select(target ? target.getAttribute("data-bpmn-id") : null);
+            const id = target ? target.getAttribute("data-bpmn-id") : null;
+            if (id) {
+                this._detailsOpen = true;
+            }
+            this._select(id);
         }
 
         _select(bpmnId) {
@@ -208,6 +350,7 @@ sap.ui.define([], function () {
                         if (g.getAttribute("data-bpmn-id") === bpmnId) g.classList.add("selected");
                     });
             }
+            this._syncDetailsVisibility();
             this._renderDetails();
         }
 
@@ -216,15 +359,30 @@ sap.ui.define([], function () {
             const panel = root.getElementById("details");
             panel.replaceChildren();
 
+            const header = document.createElement("div");
+            header.className = "detailsHeader";
+
             const heading = document.createElement("h3");
             heading.textContent = "Node details";
-            panel.appendChild(heading);
+
+            const closeBtn = document.createElement("button");
+            closeBtn.type = "button";
+            closeBtn.className = "detailsClose";
+            closeBtn.setAttribute("aria-label", "Hide node details");
+            closeBtn.textContent = "×";
+            closeBtn.addEventListener("click", () => {
+                this._detailsOpen = false;
+                this._syncDetailsVisibility();
+            });
+
+            header.append(heading, closeBtn);
+            panel.appendChild(header);
 
             const item = this._findItem(this._selectedId);
             if (!item) {
                 const hint = document.createElement("p");
                 hint.className = "hint";
-                hint.textContent = "Select a step, event or flow to see its details.";
+                hint.textContent = "Select a step, event or flow on the diagram to inspect its properties.";
                 panel.appendChild(hint);
                 return;
             }
@@ -276,6 +434,7 @@ sap.ui.define([], function () {
                 viewport.innerHTML = `<div class="empty">No diagram preview is available for this flow.</div>`;
                 root.getElementById("xmlPane").textContent = "";
                 meta.textContent = "No rearranged iFlow loaded yet.";
+                this._syncDetailsVisibility();
                 return;
             }
 
@@ -291,7 +450,10 @@ sap.ui.define([], function () {
 
             this._applyZoom();
             if (this._selectedId) this._select(this._selectedId);
-            else this._renderDetails();
+            else {
+                this._syncDetailsVisibility();
+                this._renderDetails();
+            }
         }
     }
 

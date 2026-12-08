@@ -1,138 +1,721 @@
-.heroSection {
-    background: linear-gradient(
-        135deg,
-        #eef6ff,
-        #ffffff
-    );
+/* ==========================================================================
+   iFlow Studio — Enterprise Design System
+   ========================================================================== */
 
-    padding: 2rem 3rem 2.5rem;
+:root {
+    --studio-bg: #f4f7fb;
+    --studio-surface: #ffffff;
+    --studio-surface-muted: #f8fafc;
+    --studio-border: #e2e8f0;
+    --studio-border-strong: #cbd5e1;
+    --studio-text: #0f172a;
+    --studio-text-secondary: #475569;
+    --studio-text-muted: #64748b;
+    --studio-primary: #2563eb;
+    --studio-primary-hover: #1d4ed8;
+    --studio-primary-soft: #eff6ff;
+    --studio-shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
+    --studio-shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08);
+    --studio-radius-lg: 12px;
+    --studio-radius-md: 8px;
 }
 
-.topBar {
-    width: 100%;
+.studioPage,
+.studioPage > section,
+.studioPage .sapMPageBgStandard {
+    background-color: var(--studio-bg) !important;
+    font-family: "72", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
-.appIcon {
-    color: #0a6ed1;
+/* --------------------------------------------------------------------------
+   Top Navigation Header
+   -------------------------------------------------------------------------- */
+
+.studioHeader {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: var(--studio-surface);
+    border-bottom: 1px solid var(--studio-border);
+    padding: 0.7rem 1.5rem;
+    gap: 1rem;
+    min-height: 64px;
 }
 
-.heroContent {
-    max-width: 850px;
-    margin: 3rem auto 1rem;
-    text-align: center;
+.brandBadge {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    background: var(--studio-primary-soft);
+    border: 1px solid #dbeafe;
+    flex-shrink: 0;
 }
 
-.heroTitle {
-    font-size: 2.5rem !important;
-    font-weight: 700;
+.brandIcon {
+    color: var(--studio-primary) !important;
 }
 
-.heroSubtitle {
-    font-size: 1.15rem;
-    color: #5f6b7a;
+.brandTitle {
+    font-size: 1.05rem !important;
+    font-weight: 700 !important;
+    color: var(--studio-text) !important;
+    line-height: 1.25 !important;
+}
+
+.brandSubtitle {
+    font-size: 0.75rem !important;
+    color: var(--studio-text-muted) !important;
+    line-height: 1.3 !important;
+}
+
+.headerStatusCluster {
+    gap: 1.75rem;
+}
+
+.headerStatusItem {
+    gap: 0.15rem;
+}
+
+.headerStatusLabel {
+    font-size: 0.7rem !important;
+    font-weight: 600 !important;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--studio-text-muted) !important;
+}
+
+.headerIconBtn .sapMBtnInner {
+    border-radius: var(--studio-radius-md) !important;
+    border: 1px solid var(--studio-border) !important;
+    background: var(--studio-surface) !important;
+    color: var(--studio-text-secondary) !important;
+}
+
+.headerIconBtn:hover .sapMBtnInner {
+    background: var(--studio-surface-muted) !important;
+    border-color: var(--studio-border-strong) !important;
+    color: var(--studio-text) !important;
+}
+
+/* Status Pills */
+
+.statusPill .sapMObjStatusLink,
+.statusPill .sapMObjStatusText {
+    font-size: 0.78rem !important;
+    font-weight: 600 !important;
+}
+
+.statusPill .sapMObjStatusLink,
+.statusPill .sapMObjStatusLink:focus,
+.statusPill .sapMObjStatusLink:hover,
+.statusPill .sapMObjStatusLink:active {
+    background: transparent !important;
+    background-color: transparent !important;
+    text-decoration: none !important;
+    box-shadow: none !important;
+    outline: none !important;
+}
+
+.statusPill:focus-within {
+    outline: 2px solid var(--studio-primary);
+    outline-offset: 2px;
+}
+
+.statusPill.sapMObjStatusSuccess,
+.statusPill.sapMObjStatusWarning,
+.statusPill.sapMObjStatusError,
+.statusPill.sapMObjStatusInformation,
+.statusPill.sapMObjStatusNone {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.15rem 0.6rem;
+    border-radius: 9999px;
+    border: 1px solid transparent;
+}
+
+.statusPill.sapMObjStatusSuccess {
+    background: #ecfdf5;
+    border-color: #a7f3d0;
+}
+
+.statusPill.sapMObjStatusSuccess .sapMObjStatusText,
+.statusPill.sapMObjStatusSuccess .sapMObjStatusIcon {
+    color: #047857 !important;
+}
+
+.statusPill.sapMObjStatusWarning {
+    background: #fffbeb;
+    border-color: #fde68a;
+}
+
+.statusPill.sapMObjStatusWarning .sapMObjStatusText,
+.statusPill.sapMObjStatusWarning .sapMObjStatusIcon {
+    color: #b45309 !important;
+}
+
+.statusPill.sapMObjStatusError {
+    background: #fef2f2;
+    border-color: #fecaca;
+}
+
+.statusPill.sapMObjStatusError .sapMObjStatusText,
+.statusPill.sapMObjStatusError .sapMObjStatusIcon {
+    color: #b91c1c !important;
+}
+
+.statusPill.sapMObjStatusInformation {
+    background: #eff6ff;
+    border-color: #bfdbfe;
+}
+
+.statusPill.sapMObjStatusInformation .sapMObjStatusText,
+.statusPill.sapMObjStatusInformation .sapMObjStatusIcon {
+    color: #1d4ed8 !important;
+}
+
+.statusPill.sapMObjStatusNone {
+    background: #f1f5f9;
+    border-color: #e2e8f0;
+}
+
+.statusPill.sapMObjStatusNone .sapMObjStatusText,
+.statusPill.sapMObjStatusNone .sapMObjStatusIcon {
+    color: #475569 !important;
+}
+
+/* --------------------------------------------------------------------------
+   Two-Column Split Workspace
+   -------------------------------------------------------------------------- */
+
+.studioWorkspace {
+    display: grid !important;
+    grid-template-columns: 410px minmax(0, 1fr);
+    gap: 1.25rem;
+    align-items: start;
+    max-width: 1560px;
+    margin: 0 auto;
+    padding: 1.25rem 1.5rem 2rem;
+    box-sizing: border-box;
+}
+
+.leftSidebar {
+    display: flex !important;
+    flex-direction: column;
+    gap: 1rem;
+    min-width: 0;
+}
+
+.rightWorkspace {
+    display: flex !important;
+    flex-direction: column;
+    gap: 1rem;
+    min-width: 0;
+}
+
+/* --------------------------------------------------------------------------
+   Cards & Panels
+   -------------------------------------------------------------------------- */
+
+.studioCard {
+    background: var(--studio-surface) !important;
+    border: 1px solid var(--studio-border) !important;
+    border-radius: var(--studio-radius-lg) !important;
+    box-shadow: var(--studio-shadow-sm) !important;
+    overflow: hidden;
+}
+
+.studioCard .sapMPanelHdr,
+.studioCard .sapMPanelWrappingDiv,
+.studioCard .sapMPanelWrappingDivTb {
+    border-bottom: 1px solid #f1f5f9 !important;
+    background: var(--studio-surface) !important;
+}
+
+.studioCard .sapMPanelContent {
+    padding: 0 !important;
+    border: none !important;
+    background: var(--studio-surface) !important;
+}
+
+.studioCardHeader {
+    background: var(--studio-surface) !important;
+    border-bottom: none !important;
+    padding: 0.25rem 0.9rem !important;
+    height: auto !important;
+    min-height: 2.85rem;
+}
+
+.studioCardTitle {
+    font-size: 0.9375rem !important;
+    font-weight: 700 !important;
+    color: var(--studio-text) !important;
+}
+
+.tenantErrorsCard .studioCardHeader {
+    padding: 0.45rem 0.9rem !important;
+}
+
+.tenantErrorsCard .studioCardTitle {
+    font-size: 0.875rem !important;
+    line-height: 1.3 !important;
+    white-space: normal !important;
+}
+
+.studioCardBody {
+    padding: 0.9rem 1rem 1rem;
+}
+
+.sectionHeading {
+    font-size: 0.875rem !important;
+    font-weight: 700 !important;
+    color: var(--studio-text) !important;
+    margin-bottom: 0.2rem;
+}
+
+.sectionHint {
+    font-size: 0.8rem !important;
+    color: var(--studio-text-muted) !important;
+    line-height: 1.45 !important;
+    margin-bottom: 0.65rem;
+}
+
+/* --------------------------------------------------------------------------
+   Prompt Input & Image Attachments
+   -------------------------------------------------------------------------- */
+
+.scenarioInput .sapMInputBaseContentWrapper {
+    border-radius: var(--studio-radius-md) !important;
+    border: 1px solid var(--studio-border-strong) !important;
+    background: var(--studio-surface) !important;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.scenarioInput .sapMInputBaseContentWrapper:hover {
+    border-color: #94a3b8 !important;
+}
+
+.scenarioInput.sapMFocus .sapMInputBaseContentWrapper {
+    border-color: var(--studio-primary) !important;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12) !important;
+}
+
+.scenarioInput textarea {
+    font-size: 0.875rem !important;
+    line-height: 1.5 !important;
+    color: var(--studio-text) !important;
+}
+
+.attachRow {
     margin-top: 0.75rem;
 }
 
-.scenarioCard {
-    max-width: 1100px;
-    margin: -1rem auto 2rem;
-    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.08);
-    border-radius: 12px;
+.attachUploader .sapMBtnInner {
+    border-radius: var(--studio-radius-md) !important;
+    border: 1px solid var(--studio-border-strong) !important;
+    background: var(--studio-surface) !important;
+    color: var(--studio-text) !important;
+    font-weight: 600 !important;
+    font-size: 0.8125rem !important;
 }
 
-.scenarioHint {
-    color: #5f6b7a;
-    margin-bottom: 1rem;
+.attachUploader .sapMBtnInner:hover {
+    background: var(--studio-surface-muted) !important;
 }
 
-.scenarioInput {
-    font-size: 1.05rem;
+.attachHint {
+    font-size: 0.74rem !important;
+    color: var(--studio-text-muted) !important;
+    line-height: 1.4 !important;
+    margin-top: 0.45rem;
 }
 
-.exampleRow {
-    margin-top: 1rem;
+.imageList {
+    margin-top: 0.65rem;
     gap: 0.5rem;
 }
 
-.generateRow {
-    margin-top: 1.5rem;
+.imageAttachmentCard {
+    padding: 0.55rem 0.65rem;
+    border: 1px solid var(--studio-border);
+    border-radius: var(--studio-radius-md);
+    background: var(--studio-surface-muted);
+    gap: 0.5rem;
 }
 
-.generateButton {
-    min-width: 250px;
+.imageAttachmentLeft {
+    gap: 0.65rem;
+    min-width: 0;
+    flex: 1;
 }
 
-.flowCard {
-    max-width: 1100px;
-    margin: 2rem auto;
-    box-shadow: 0 6px 25px rgba(0, 0, 0, 0.08);
-    border-radius: 12px;
+.imageAttachmentThumb {
+    border-radius: 6px;
+    border: 1px solid var(--studio-border);
+    object-fit: cover;
+    background: #ffffff;
+    flex-shrink: 0;
 }
 
-.flowHeader {
-    padding: 1rem 0;
+.imageAttachmentMeta {
+    min-width: 0;
+}
+
+.imageAttachmentName {
+    font-size: 0.8rem !important;
+    font-weight: 600 !important;
+    color: var(--studio-text) !important;
+}
+
+.imageAttachmentSize {
+    font-size: 0.72rem !important;
+    color: var(--studio-text-muted) !important;
+}
+
+.imageAttachmentActions {
+    margin-top: 0.15rem;
+    gap: 0.25rem;
+}
+
+.imageInlineBtn .sapMBtnInner {
+    height: 1.4rem !important;
+    min-height: 1.4rem !important;
+    padding: 0 0.35rem !important;
+    font-size: 0.74rem !important;
+    color: var(--studio-primary) !important;
+}
+
+.subtleIconBtn .sapMBtnInner {
+    color: var(--studio-text-muted) !important;
+    border-radius: 6px !important;
+}
+
+.subtleIconBtn:hover .sapMBtnInner {
+    background: #f1f5f9 !important;
+    color: var(--studio-text) !important;
+}
+
+/* --------------------------------------------------------------------------
+   Buttons (Primary Royal Blue, Secondary Crisp White, Subtle Outline)
+   -------------------------------------------------------------------------- */
+
+.promptActionsRow {
+    margin-top: 1rem;
+    gap: 0.5rem;
+    flex-wrap: nowrap !important;
+}
+
+.promptActionsRow .sapMBtnInner {
+    padding: 0 0.7rem !important;
+    font-size: 0.8125rem !important;
+    white-space: nowrap;
+}
+
+.promptActionsRow > .sapMBtn {
+    min-width: 0;
+}
+
+.primaryCtaBtn .sapMBtnInner {
+    background: var(--studio-primary) !important;
+    border-color: var(--studio-primary) !important;
+    color: #ffffff !important;
+    border-radius: var(--studio-radius-md) !important;
+    font-weight: 600 !important;
+    min-height: 2.35rem;
+    padding: 0 0.9rem !important;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.primaryCtaBtn .sapMBtnInner .sapMBtnIcon,
+.primaryCtaBtn .sapMBtnInner .sapMBtnContent {
+    color: #ffffff !important;
+}
+
+.primaryCtaBtn:hover .sapMBtnInner {
+    background: var(--studio-primary-hover) !important;
+    border-color: var(--studio-primary-hover) !important;
+}
+
+.secondaryCtaBtn .sapMBtnInner {
+    background: var(--studio-surface) !important;
+    border: 1px solid var(--studio-border-strong) !important;
+    color: var(--studio-text) !important;
+    border-radius: var(--studio-radius-md) !important;
+    font-weight: 600 !important;
+    min-height: 2.35rem;
+    padding: 0 0.9rem !important;
+}
+
+.secondaryCtaBtn:hover .sapMBtnInner {
+    background: var(--studio-surface-muted) !important;
+    border-color: #94a3b8 !important;
+}
+
+.compactOutlineBtn .sapMBtnInner {
+    background: var(--studio-surface) !important;
+    border: 1px solid var(--studio-border) !important;
+    color: var(--studio-text-secondary) !important;
+    border-radius: var(--studio-radius-md) !important;
+    font-weight: 600 !important;
+    font-size: 0.8rem !important;
+}
+
+.compactOutlineBtn:hover .sapMBtnInner {
+    background: var(--studio-surface-muted) !important;
+    border-color: var(--studio-border-strong) !important;
+    color: var(--studio-text) !important;
+}
+
+/* --------------------------------------------------------------------------
+   Active Deployment & Tenant Errors Cards
+   -------------------------------------------------------------------------- */
+
+.deployIdentity {
+    gap: 0.1rem;
+}
+
+.deployArtifactTitle {
+    font-size: 0.9375rem !important;
+    font-weight: 700 !important;
+    color: var(--studio-text) !important;
+}
+
+.deployMetaText {
+    font-size: 0.76rem !important;
+    color: var(--studio-text-muted) !important;
+}
+
+.deployPhaseText {
+    font-size: 0.8125rem !important;
+    color: var(--studio-text-secondary) !important;
+}
+
+.deployCardActions {
+    margin-top: 0.65rem;
+    padding: 0 !important;
+    border: none !important;
+}
+
+.rawErrorPanel {
+    margin-top: 0.5rem;
+    border: 1px solid var(--studio-border);
+    border-radius: var(--studio-radius-md);
+}
+
+.deployError textarea {
+    font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace !important;
+    font-size: 0.78rem !important;
+}
+
+.warningHeaderIcon {
+    color: #d97706 !important;
+    margin-right: 0.25rem;
+}
+
+.tenantErrorList .sapMLIB {
+    border: none !important;
+    background: transparent !important;
+    padding: 0 !important;
+}
+
+.tenantErrorItem {
+    margin-top: 0.5rem;
+}
+
+.tenantErrorCard {
+    width: 100%;
+    padding: 0.75rem 0.85rem;
+    border: 1px solid #fecaca;
+    border-radius: var(--studio-radius-md);
+    background: #fef2f2;
+    gap: 0.35rem;
+}
+
+.tenantErrorName {
+    font-size: 0.83rem !important;
+    font-weight: 700 !important;
+    color: #991b1b !important;
+}
+
+.tenantErrorMeta {
+    font-size: 0.74rem !important;
+    color: #b91c1c !important;
+}
+
+.deployErrorText {
+    font-size: 0.78rem !important;
+    line-height: 1.45 !important;
+    color: #7f1d1d !important;
+    white-space: pre-wrap;
+}
+
+/* --------------------------------------------------------------------------
+   Right Workspace: Empty State, Viewer Card & Footer
+   -------------------------------------------------------------------------- */
+
+.workspaceCardInner {
+    padding: 0;
+}
+
+.workspaceEmptyState {
+    min-height: 560px;
+    padding: 3rem 2rem;
+    text-align: center;
+    background-color: #fcfdff;
+    background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
+    background-size: 18px 18px;
+}
+
+.emptyStateIconBox {
+    width: 60px;
+    height: 60px;
+    border-radius: 14px;
+    background: var(--studio-primary-soft);
+    border: 1px solid #dbeafe;
+    margin-bottom: 1rem;
+}
+
+.emptyStateIcon {
+    color: var(--studio-primary) !important;
+}
+
+.emptyStateTitle {
+    font-size: 1.15rem !important;
+    font-weight: 700 !important;
+    color: var(--studio-text) !important;
+    margin-bottom: 0.4rem;
+}
+
+.emptyStateDesc {
+    max-width: 440px;
+    font-size: 0.875rem !important;
+    line-height: 1.5 !important;
+    color: var(--studio-text-muted) !important;
+}
+
+.workspaceFlowHeader {
+    padding: 0.95rem 1.25rem;
+    border-bottom: 1px solid #f1f5f9;
+    background: var(--studio-surface);
+}
+
+.workspaceTitleRow {
+    gap: 0.65rem;
+}
+
+.workspaceFlowTitle {
+    font-size: 1.02rem !important;
+    font-weight: 700 !important;
+    color: var(--studio-text) !important;
+}
+
+.workspaceSubtitle {
+    font-size: 0.78rem !important;
+    color: var(--studio-text-muted) !important;
+    margin-top: 0.2rem;
 }
 
 .flowVisualization {
-    min-height: 180px;
-    padding: 2rem;
-    background: #f7f9fb;
-    border-radius: 10px;
+    padding: 0.95rem 1.25rem 0;
+    background: var(--studio-surface);
 }
 
 .flowPreviewEmpty {
-    color: #5f6b7a;
+    color: var(--studio-text-muted);
     text-align: center;
-    padding: 2rem 0;
+    padding: 3rem 1rem;
+    font-size: 0.875rem;
 }
 
-.flowNode {
-    min-width: 120px;
-    min-height: 100px;
-    padding: 1rem;
-    justify-content: center;
-    border-radius: 10px;
-    background: white;
-    border: 1px solid #d9e2ec;
-    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.06);
+.workspaceFooter {
+    padding: 0.95rem 1.25rem 1.15rem;
+    background: var(--studio-surface);
+    gap: 0.85rem;
 }
 
-.flowNode .sapUiIcon {
-    color: #0a6ed1;
+.studioStrip {
+    border-radius: var(--studio-radius-md) !important;
+}
+
+.workspaceActionRow {
+    gap: 0.75rem;
+}
+
+.workspacePrimaryActions {
+    gap: 0.55rem;
+}
+
+/* --------------------------------------------------------------------------
+   Settings & Configuration Dialogs
+   -------------------------------------------------------------------------- */
+
+.setupDialog .sapMDialogTitleGroup {
+    border-bottom: 1px solid var(--studio-border);
+}
+
+.settingsSlot {
+    border: 1px solid var(--studio-border) !important;
+    border-radius: 10px !important;
     margin-bottom: 0.75rem;
+    box-shadow: none !important;
+    overflow: hidden;
 }
 
-.flowArrow {
-    color: #7a8793;
+.settingsSlot .sapMPanelContent {
+    padding: 0.85rem 1rem !important;
 }
-
-.actionToolbar {
-    margin-top: 1rem;
-}
-/* Setup dialog */
 
 .setupHelp {
-    color: #5f6b7a;
+    color: var(--studio-text-muted);
     font-size: 0.8125rem;
-    margin-top: 0.25rem;
+    margin-top: 0.2rem;
 }
 
 .setupAdvanced {
     margin-top: 0.5rem;
 }
 
-.settingsSlot {
-    margin-bottom: 0.75rem;
+/* --------------------------------------------------------------------------
+   Responsive Breakpoints
+   -------------------------------------------------------------------------- */
+
+@media (max-width: 1040px) {
+    .studioWorkspace {
+        grid-template-columns: 1fr;
+        padding: 1rem;
+    }
+
+    .workspaceEmptyState {
+        min-height: 360px;
+    }
 }
 
-/* Deployment */
+@media (max-width: 640px) {
+    .studioHeader {
+        padding: 0.65rem 1rem;
+    }
 
-.deployError textarea {
-    font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
-    font-size: 0.8125rem;
+    .headerStatusCluster {
+        gap: 1rem;
+    }
+
+    .workspaceActionRow {
+        flex-direction: column;
+        align-items: stretch !important;
+    }
+
+    .workspacePrimaryActions {
+        justify-content: center;
+    }
 }
 
-.deployErrorText {
-    color: #aa0808;
-    white-space: pre-wrap;
+@media (max-width: 420px) {
+    .promptActionsRow {
+        flex-direction: column !important;
+        align-items: stretch !important;
+    }
+
+    .promptActionsRow > .sapMBtn,
+    .promptActionsRow > .sapMFlexItem {
+        width: 100% !important;
+    }
 }

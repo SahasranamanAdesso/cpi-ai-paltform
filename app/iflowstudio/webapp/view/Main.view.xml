@@ -9,464 +9,506 @@
     <Page
         id="mainPage"
         showHeader="false"
-        class="sapUiResponsiveContentPadding">
+        enableScrolling="true"
+        class="studioPage">
 
         <content>
 
-            <!-- Header -->
-            <VBox class="heroSection">
+            <!-- Top Navigation Header -->
+            <HBox
+                justifyContent="SpaceBetween"
+                alignItems="Center"
+                wrap="Wrap"
+                class="studioHeader">
 
-                <HBox
-                    justifyContent="SpaceBetween"
-                    alignItems="Center"
-                    class="topBar">
-
-                    <HBox alignItems="Center">
+                <!-- Brand Lockup -->
+                <HBox alignItems="Center" class="studioBrand">
+                    <HBox alignItems="Center" justifyContent="Center" class="brandBadge">
                         <core:Icon
                             src="sap-icon://process"
-                            size="2rem"
-                            class="appIcon"/>
-
-                        <VBox class="sapUiSmallMarginBegin">
-                            <Title
-                                text="iFlow Studio"
-                                level="H2"/>
-
-                            <Text
-                                text="Build SAP Integration Flows from natural language"/>
-                        </VBox>
+                            size="1.15rem"
+                            class="brandIcon"/>
                     </HBox>
+                    <VBox class="sapUiSmallMarginBegin">
+                        <Title
+                            text="iFlow Studio"
+                            level="H2"
+                            class="brandTitle"/>
+                        <Text
+                            text="Build SAP Integration Flows from natural language"
+                            class="brandSubtitle"/>
+                    </VBox>
+                </HBox>
 
-                    <HBox alignItems="Center">
-
+                <!-- Center Connection Status Indicators -->
+                <HBox alignItems="Center" wrap="Wrap" class="headerStatusCluster">
+                    <VBox class="headerStatusItem">
+                        <Text text="Model:" class="headerStatusLabel"/>
                         <ObjectStatus
                             text="{setup>/headerText}"
                             state="{setup>/headerState}"
                             icon="{setup>/headerIcon}"
                             active="true"
                             press=".onOpenSetup"
-                            tooltip="{setup>/lastFallbackReason}"/>
+                            tooltip="{setup>/lastFallbackReason}"
+                            class="statusPill"/>
+                    </VBox>
 
-                        <Button
-                            icon="sap-icon://action-settings"
-                            tooltip="AI Hub connection settings"
-                            type="Transparent"
+                    <VBox class="headerStatusItem">
+                        <Text text="Tenant:" class="headerStatusLabel"/>
+                        <ObjectStatus
+                            text="{= ${setup>/cpi/configured} ? 'Connected' : 'Not configured' }"
+                            state="{= ${setup>/cpi/configured} ? 'Success' : 'None' }"
+                            icon="{= ${setup>/cpi/configured} ? 'sap-icon://status-positive' : 'sap-icon://less' }"
+                            active="true"
                             press=".onOpenSetup"
-                            class="sapUiSmallMarginBegin"/>
-
-                    </HBox>
+                            tooltip="Click to configure CPI tenant connection"
+                            class="statusPill"/>
+                    </VBox>
                 </HBox>
 
+                <!-- Right Settings Action -->
+                <HBox alignItems="Center" class="headerActions">
+                    <Button
+                        id="settingsButton"
+                        icon="sap-icon://action-settings"
+                        tooltip="AI Hub &amp; CPI connection settings"
+                        type="Transparent"
+                        press=".onOpenSetup"
+                        class="headerIconBtn"/>
+                </HBox>
 
-                <!-- Hero -->
-                <VBox class="heroContent">
+            </HBox>
 
-                    <Title
-                        text="Create an Integration Flow"
-                        level="H1"
-                        class="heroTitle"/>
+            <!-- Two-Column Workspace -->
+            <HBox renderType="Bare" class="studioWorkspace">
 
-                    <Text
-                        text="Describe the integration you need. iFlow Studio will turn your scenario into an SAP Integration Flow."
-                        class="heroSubtitle"/>
+                <!-- Left Sidebar: Prompt, Active Deployment, Tenant Errors -->
+                <VBox renderType="Bare" class="leftSidebar">
 
-                </VBox>
+                    <!-- Card 1: Prompt & AI Assistant -->
+                    <Panel
+                        id="promptCard"
+                        expandable="false"
+                        class="studioCard">
 
-            </VBox>
-
-
-            <!-- Scenario Card -->
-            <Panel
-                headerText="Describe your scenario"
-                class="scenarioCard"
-                expandable="false">
-
-                <content>
-
-                    <VBox>
-
-                        <Text
-                            text="You don't need to know SAP Integration Suite components. Just describe the business requirement."
-                            class="scenarioHint"/>
-
-                        <TextArea
-                            id="scenarioInput"
-                            width="100%"
-                            rows="8"
-                            growing="true"
-                            maxLength="5000"
-                            placeholder="Example:
-
-Receive orders through HTTPS. Validate the order. Route domestic and international orders differently. Enrich international orders and finally send the result to an HTTP service."
-                            value="{view>/scenario}"
-                            class="scenarioInput"/>
-
-                        <!-- Attached images (sent with the description) -->
-                        <unified:FileUploader
-                            id="imageUploader"
-                            multiple="true"
-                            fileType="png,jpg,jpeg,webp"
-                            buttonOnly="true"
-                            buttonText="Attach images"
-                            tooltip="PNG, JPG, JPEG or WEBP. Up to 3 images, 3 MB each."
-                            change=".onImagesSelected"
-                            class="sapUiTinyMarginTop"/>
-
-                        <Text
-                            text="Up to 3 images (PNG, JPG, JPEG, WEBP, 3 MB each). They are sent to the AI model with your description, so do not attach screenshots that contain secrets."
-                            class="scenarioHint"/>
-
-                        <HBox
-                            id="imagePreviewRow"
-                            wrap="Wrap"
-                            class="sapUiTinyMarginTop"
-                            items="{view>/images}">
-                            <VBox class="sapUiTinyMarginEnd sapUiTinyMarginBottom">
-                                <Image
-                                    src="{view>dataUrl}"
-                                    alt="{view>name}"
-                                    width="5rem"
-                                    height="5rem"
-                                    densityAware="false"/>
-                                <Text text="{view>name}" maxLines="1"/>
+                        <headerToolbar>
+                            <Toolbar class="studioCardHeader">
+                                <Title text="Prompt &amp; AI Assistant" level="H3" class="studioCardTitle"/>
+                                <ToolbarSpacer/>
                                 <Button
                                     icon="sap-icon://decline"
                                     type="Transparent"
-                                    tooltip="Remove image"
-                                    press=".onRemoveImage"/>
-                            </VBox>
-                        </HBox>
+                                    tooltip="Clear scenario and attachments"
+                                    press=".onClearScenario"
+                                    visible="{= !!${view>/scenario} || ${view>/images}.length > 0 }"
+                                    class="subtleIconBtn"/>
+                            </Toolbar>
+                        </headerToolbar>
 
+                        <content>
+                            <VBox class="studioCardBody">
 
+                                <Label
+                                    text="1. Describe Scenario"
+                                    design="Bold"
+                                    labelFor="scenarioInput"
+                                    class="sectionHeading"/>
 
-                        <!-- Examples -->
-                        <HBox
-                            wrap="Wrap"
-                            class="exampleRow">
-
-                            <Button
-                                text="Order processing"
-                                icon="sap-icon://example"
-                                type="Transparent"
-                                press=".onExamplePress"/>
-
-                            <Button
-                                text="Customer synchronization"
-                                icon="sap-icon://customer"
-                                type="Transparent"
-                                press=".onExamplePress"/>
-
-                            <Button
-                                text="Invoice integration"
-                                icon="sap-icon://receipt"
-                                type="Transparent"
-                                press=".onExamplePress"/>
-
-                            <Button
-                                text="API transformation"
-                                icon="sap-icon://process"
-                                type="Transparent"
-                                press=".onExamplePress"/>
-
-                        </HBox>
-
-
-                        <!-- Generate -->
-                        <HBox
-                            justifyContent="End"
-                            class="generateRow">
-
-                            <Button
-                                id="deployButton"
-                                text="Deploy to CPI"
-                                icon="sap-icon://upload-to-cloud"
-                                press=".onDeploy"
-                                enabled="{= ${deploy>/status} !== 'RUNNING' }"
-                                tooltip="Deploy the flow you generated (or generate one from the scenario if you have not yet) to your CPI tenant"
-                                class="sapUiSmallMarginEnd"/>
-
-                            <Button
-                                id="generateButton"
-                                text="Generate Integration Flow"
-                                icon="sap-icon://process"
-                                type="Emphasized"
-                                press=".onGenerateIntegrationFlow"
-                                busy="{view>/generating}"
-                                enabled="{= !${view>/generating} }"
-                                class="generateButton"/>
-
-                        </HBox>
-
-                    </VBox>
-
-                </content>
-
-            </Panel>
-
-
-            <!-- Deployment -->
-            <Panel
-                id="deployPanel"
-                headerText="Deployment"
-                visible="{= !!${deploy>/deploymentId} }"
-                class="scenarioCard">
-
-                <content>
-
-                    <VBox>
-
-                        <HBox
-                            justifyContent="SpaceBetween"
-                            alignItems="Center">
-
-                            <VBox>
-                                <Title
-                                    text="{= ${deploy>/artifactId} ? ${deploy>/artifactId} : 'New integration flow' }"
-                                    level="H3"/>
                                 <Text
-                                    text="{= 'Package ' + ${deploy>/packageId} + ' · attempt ' + ${deploy>/attempt} + ' of ' + ${deploy>/maxAttempts} }"/>
-                            </VBox>
+                                    text="You don't need to know SAP Integration Suite components. Just describe the business requirement."
+                                    class="sectionHint"/>
 
-                            <ObjectStatus
-                                text="{deploy>/statusText}"
-                                state="{deploy>/statusState}"
-                                icon="{deploy>/statusIcon}"
-                                class="sapMObjectStatusLarge"/>
-
-                        </HBox>
-
-                        <HBox
-                            alignItems="Center"
-                            visible="{= ${deploy>/status} === 'RUNNING' }"
-                            class="sapUiSmallMarginTop">
-                            <BusyIndicator size="1rem" class="sapUiTinyMarginEnd"/>
-                            <Text text="{deploy>/phase}"/>
-                        </HBox>
-
-                        <MessageStrip
-                            visible="{= ${deploy>/status} === 'STARTED' }"
-                            type="Success"
-                            showIcon="true"
-                            text="{deploy>/phase}"
-                            class="sapUiSmallMarginTop"/>
-
-                        <!-- Error details -->
-                        <VBox
-                            visible="{= !!${deploy>/error} &amp;&amp; ${deploy>/status} !== 'RUNNING' }"
-                            class="sapUiSmallMarginTop">
-
-                            <MessageStrip
-                                type="Error"
-                                showIcon="true"
-                                text="{deploy>/phase}"/>
-
-                            <Label
-                                text="Error reported by SAP"
-                                design="Bold"
-                                class="sapUiSmallMarginTop"/>
-
-                            <TextArea
-                                value="{deploy>/error}"
-                                editable="false"
-                                growing="true"
-                                growingMaxLines="12"
-                                width="100%"
-                                class="deployError"/>
-
-                            <Panel
-                                expandable="true"
-                                expanded="false"
-                                headerText="Raw error details"
-                                visible="{= !!${deploy>/errorDetail} }">
                                 <TextArea
-                                    value="{deploy>/errorDetail}"
-                                    editable="false"
-                                    growing="true"
-                                    growingMaxLines="20"
+                                    id="scenarioInput"
                                     width="100%"
-                                    class="deployError"/>
-                            </Panel>
+                                    rows="7"
+                                    growing="true"
+                                    growingMaxLines="14"
+                                    maxLength="5000"
+                                    placeholder="Example: Receive orders through HTTPS. Validate the order. Route domestic and international orders differently. Enrich international orders and finally send the result to an HTTP service."
+                                    value="{view>/scenario}"
+                                    class="scenarioInput"/>
 
-                        </VBox>
-
-                        <Toolbar
-                            visible="{= ${deploy>/status} !== 'RUNNING' }"
-                            style="Clear"
-                            class="sapUiSmallMarginTop">
-
-                            <ToolbarSpacer/>
-
-                            <Button
-                                text="Fix &amp; Redeploy"
-                                icon="sap-icon://wrench"
-                                type="Emphasized"
-                                visible="{deploy>/canFix}"
-                                tooltip="Send the SAP error to the AI, regenerate the flow and deploy it again"
-                                press=".onFixAndRedeploy"/>
-
-                            <Button
-                                text="Deploy again"
-                                icon="sap-icon://upload-to-cloud"
-                                visible="{= ${deploy>/status} === 'STARTED' }"
-                                press=".onDeploy"/>
-
-                        </Toolbar>
-
-                    </VBox>
-
-                </content>
-
-            </Panel>
-
-
-            <!-- Tenant errors -->
-            <Panel
-                headerText="Flows with deployment errors on the tenant"
-                expandable="true"
-                expanded="false"
-                expand=".onTenantErrorsExpand"
-                class="scenarioCard">
-
-                <headerToolbar>
-                    <Toolbar>
-                        <Title text="Flows with deployment errors on the tenant" level="H4"/>
-                        <ToolbarSpacer/>
-                        <Button
-                            icon="sap-icon://refresh"
-                            text="Check"
-                            tooltip="Load all flows currently in ERROR status"
-                            busy="{deploy>/loadingErrors}"
-                            press=".onLoadTenantErrors"/>
-                    </Toolbar>
-                </headerToolbar>
-
-                <content>
-
-                    <VBox>
-
-                        <Text
-                            visible="{= !${deploy>/tenantErrorsLoaded} }"
-                            text="Click Check to load flows that are currently in ERROR status on your CPI tenant."/>
-
-                        <MessageStrip
-                            visible="{= !!${deploy>/tenantErrorsMessage} }"
-                            text="{deploy>/tenantErrorsMessage}"
-                            type="{deploy>/tenantErrorsMessageType}"
-                            showIcon="true"/>
-
-                        <List
-                            items="{deploy>/tenantErrors}"
-                            visible="{= ${deploy>/tenantErrors}.length > 0 }"
-                            noDataText="No flows in ERROR status.">
-                            <CustomListItem>
-                                <VBox class="sapUiSmallMargin">
-                                    <HBox justifyContent="SpaceBetween">
-                                        <Title text="{deploy>artifactName}" level="H5"/>
-                                        <ObjectStatus text="ERROR" state="Error" icon="sap-icon://status-negative"/>
-                                    </HBox>
-                                    <Text
-                                        text="{= ${deploy>artifactId} + (${deploy>deployedBy} ? ' · deployed by ' + ${deploy>deployedBy} : '') }"
-                                        class="setupHelp"/>
-                                    <Text
-                                        text="{deploy>error}"
-                                        wrapping="true"
-                                        class="sapUiTinyMarginTop deployErrorText"/>
-                                </VBox>
-                            </CustomListItem>
-                        </List>
-
-                    </VBox>
-
-                </content>
-
-            </Panel>
-
-
-            <!-- Generated Flow -->
-            <Panel
-                id="flowPanel"
-                headerText="Generated Integration Flow"
-                visible="{view>/generated}"
-                class="flowCard">
-
-                <content>
-
-                    <VBox>
-
-                        <HBox
-                            justifyContent="SpaceBetween"
-                            alignItems="Center"
-                            class="flowHeader">
-
-                            <VBox>
-
-                                <Title
-                                    text="{view>/flowName}"
-                                    level="H3"/>
+                                <!-- Image Attachments -->
+                                <HBox alignItems="Center" class="attachRow">
+                                    <unified:FileUploader
+                                        id="imageUploader"
+                                        multiple="true"
+                                        fileType="png,jpg,jpeg,webp"
+                                        buttonOnly="true"
+                                        icon="sap-icon://attachment"
+                                        buttonText="Attach images"
+                                        tooltip="PNG, JPG, JPEG or WEBP. Up to 3 images, 3 MB each."
+                                        change=".onImagesSelected"
+                                        class="attachUploader"/>
+                                </HBox>
 
                                 <Text
-                                    text="Generated from your business scenario"/>
+                                    text="Up to 3 images (PNG, JPG, JPEG, WEBP, 3 MB each). They are sent to the AI model with your description, so do not attach screenshots that contain secrets."
+                                    class="attachHint"/>
+
+                                <!-- Attached Image Cards -->
+                                <VBox
+                                    id="imagePreviewRow"
+                                    visible="{= ${view>/images}.length > 0 }"
+                                    items="{view>/images}"
+                                    class="imageList">
+                                    <HBox alignItems="Center" justifyContent="SpaceBetween" class="imageAttachmentCard">
+                                        <HBox alignItems="Center" class="imageAttachmentLeft">
+                                            <Image
+                                                src="{view>dataUrl}"
+                                                alt="{view>name}"
+                                                width="2.75rem"
+                                                height="2.75rem"
+                                                densityAware="false"
+                                                class="imageAttachmentThumb"/>
+                                            <VBox class="imageAttachmentMeta">
+                                                <Text text="{view>name}" maxLines="1" class="imageAttachmentName"/>
+                                                <Text text="{view>metaText}" maxLines="1" class="imageAttachmentSize"/>
+                                                <HBox alignItems="Center" class="imageAttachmentActions">
+                                                    <Button
+                                                        text="View"
+                                                        icon="sap-icon://inspect"
+                                                        type="Transparent"
+                                                        press=".onPreviewImage"
+                                                        class="imageInlineBtn"/>
+                                                </HBox>
+                                            </VBox>
+                                        </HBox>
+                                        <Button
+                                            icon="sap-icon://decline"
+                                            type="Transparent"
+                                            tooltip="Remove image"
+                                            press=".onRemoveImage"
+                                            class="subtleIconBtn"/>
+                                    </HBox>
+                                </VBox>
+
+                                <!-- Primary Actions -->
+                                <HBox alignItems="Center" class="promptActionsRow">
+                                    <Button
+                                        id="generateButton"
+                                        text="Generate Integration Flow"
+                                        icon="sap-icon://process"
+                                        type="Emphasized"
+                                        width="100%"
+                                        press=".onGenerateIntegrationFlow"
+                                        busy="{view>/generating}"
+                                        enabled="{= !${view>/generating} }"
+                                        class="primaryCtaBtn">
+                                        <layoutData>
+                                            <FlexItemData growFactor="1"/>
+                                        </layoutData>
+                                    </Button>
+
+                                    <Button
+                                        id="deployButton"
+                                        text="Deploy to CPI"
+                                        icon="sap-icon://upload-to-cloud"
+                                        press=".onDeploy"
+                                        enabled="{= ${deploy>/status} !== 'RUNNING' }"
+                                        tooltip="Deploy the flow you generated (or generate one from the scenario if you have not yet) to your CPI tenant"
+                                        class="secondaryCtaBtn"/>
+                                </HBox>
 
                             </VBox>
+                        </content>
 
-                            <ObjectStatus
-                                text="Generated"
-                                state="Success"
-                                icon="sap-icon://status-positive"/>
+                    </Panel>
 
-                        </HBox>
+                    <!-- Card 2: Active Deployment -->
+                    <Panel
+                        id="deployPanel"
+                        visible="{= !!${deploy>/deploymentId} }"
+                        expandable="false"
+                        class="studioCard">
 
+                        <headerToolbar>
+                            <Toolbar class="studioCardHeader">
+                                <Title text="Active Deployment" level="H3" class="studioCardTitle"/>
+                            </Toolbar>
+                        </headerToolbar>
 
-                        <!-- Flow visualization: the rearranged iFlow, as generated -->
-                        <VBox
-                            id="flowVisualization"
-                            class="flowVisualization">
+                        <content>
+                            <VBox class="studioCardBody">
 
-                            <core:HTML
-                                id="flowPreview"
-                                content="{view>/previewHtml}"/>
+                                <HBox justifyContent="SpaceBetween" alignItems="Center" wrap="Wrap">
+                                    <VBox class="deployIdentity">
+                                        <Title
+                                            text="{= ${deploy>/artifactId} ? ${deploy>/artifactId} : 'New integration flow' }"
+                                            level="H4"
+                                            class="deployArtifactTitle"/>
+                                        <Text
+                                            text="{= 'Package ' + ${deploy>/packageId} + ' · attempt ' + ${deploy>/attempt} + ' of ' + ${deploy>/maxAttempts} }"
+                                            class="deployMetaText"/>
+                                    </VBox>
 
-                        </VBox>
+                                    <ObjectStatus
+                                        text="{deploy>/statusText}"
+                                        state="{deploy>/statusState}"
+                                        icon="{deploy>/statusIcon}"
+                                        class="statusPill"/>
+                                </HBox>
 
+                                <HBox
+                                    alignItems="Center"
+                                    visible="{= ${deploy>/status} === 'RUNNING' }"
+                                    class="sapUiSmallMarginTop">
+                                    <BusyIndicator size="1rem" class="sapUiTinyMarginEnd"/>
+                                    <Text text="{deploy>/phase}" class="deployPhaseText"/>
+                                </HBox>
 
-                        <!-- Status -->
-                        <MessageStrip
-                            id="flowMessage"
-                            text="{view>/generatedMessage}"
-                            type="{view>/generatedMessageType}"
-                            showIcon="true"
-                            class="sapUiMediumMarginTop"/>
+                                <MessageStrip
+                                    visible="{= ${deploy>/status} === 'STARTED' }"
+                                    type="Success"
+                                    showIcon="true"
+                                    text="{deploy>/phase}"
+                                    class="sapUiSmallMarginTop studioStrip"/>
 
+                                <!-- Deployment Error Details -->
+                                <VBox
+                                    visible="{= !!${deploy>/error} &amp;&amp; ${deploy>/status} !== 'RUNNING' }"
+                                    class="sapUiSmallMarginTop deployErrorBox">
 
-                        <!-- Actions -->
-                        <Toolbar class="actionToolbar">
+                                    <MessageStrip
+                                        type="Error"
+                                        showIcon="true"
+                                        text="{deploy>/phase}"
+                                        class="studioStrip"/>
 
-                            <ToolbarSpacer/>
+                                    <Label
+                                        text="Error reported by SAP"
+                                        design="Bold"
+                                        class="sapUiSmallMarginTop"/>
 
-                            <Button
-                                text="Validate"
-                                icon="sap-icon://validate"
-                                press=".onValidate"/>
+                                    <TextArea
+                                        value="{deploy>/error}"
+                                        editable="false"
+                                        growing="true"
+                                        growingMaxLines="10"
+                                        width="100%"
+                                        class="deployError"/>
 
-                            <Button
-                                text="Edit Scenario"
-                                icon="sap-icon://edit"
-                                press=".onEdit"/>
+                                    <Panel
+                                        expandable="true"
+                                        expanded="false"
+                                        headerText="Raw error details"
+                                        visible="{= !!${deploy>/errorDetail} }"
+                                        class="rawErrorPanel">
+                                        <TextArea
+                                            value="{deploy>/errorDetail}"
+                                            editable="false"
+                                            growing="true"
+                                            growingMaxLines="16"
+                                            width="100%"
+                                            class="deployError"/>
+                                    </Panel>
 
-                            <Button
-                                text="Download .zip"
-                                icon="sap-icon://download"
-                                type="Emphasized"
-                                tooltip="Save the rearranged integration flow .zip to this computer"
-                                press=".onDownload"/>
+                                </VBox>
 
-                        </Toolbar>
+                                <Toolbar
+                                    visible="{= ${deploy>/status} !== 'RUNNING' }"
+                                    style="Clear"
+                                    class="deployCardActions">
+                                    <ToolbarSpacer/>
+                                    <Button
+                                        text="Fix &amp; Redeploy"
+                                        icon="sap-icon://wrench"
+                                        type="Emphasized"
+                                        visible="{deploy>/canFix}"
+                                        tooltip="Send the SAP error to the AI, regenerate the flow and deploy it again"
+                                        press=".onFixAndRedeploy"
+                                        class="primaryCtaBtn"/>
+                                    <Button
+                                        text="Deploy again"
+                                        icon="sap-icon://upload-to-cloud"
+                                        visible="{= ${deploy>/status} === 'STARTED' }"
+                                        press=".onDeploy"
+                                        class="secondaryCtaBtn"/>
+                                </Toolbar>
 
-                    </VBox>
+                            </VBox>
+                        </content>
 
-                </content>
+                    </Panel>
 
-            </Panel>
+                    <!-- Card 3: Flows with Deployment Errors on Tenant -->
+                    <Panel
+                        id="tenantErrorsPanel"
+                        expandable="true"
+                        expanded="false"
+                        expand=".onTenantErrorsExpand"
+                        class="studioCard tenantErrorsCard">
+
+                        <headerToolbar>
+                            <Toolbar class="studioCardHeader">
+                                <core:Icon src="sap-icon://alert" class="warningHeaderIcon"/>
+                                <Title text="Flows with Deployment Errors on Tenant" level="H3" wrapping="true" class="studioCardTitle"/>
+                                <ToolbarSpacer/>
+                                <Button
+                                    icon="sap-icon://refresh"
+                                    text="Check"
+                                    tooltip="Load all flows currently in ERROR status"
+                                    busy="{deploy>/loadingErrors}"
+                                    press=".onLoadTenantErrors"
+                                    class="compactOutlineBtn"/>
+                            </Toolbar>
+                        </headerToolbar>
+
+                        <content>
+                            <VBox class="studioCardBody">
+
+                                <Text
+                                    visible="{= !${deploy>/tenantErrorsLoaded} }"
+                                    text="Click Check to load flows that are currently in ERROR status on your CPI tenant."
+                                    class="sectionHint"/>
+
+                                <MessageStrip
+                                    visible="{= !!${deploy>/tenantErrorsMessage} }"
+                                    text="{deploy>/tenantErrorsMessage}"
+                                    type="{deploy>/tenantErrorsMessageType}"
+                                    showIcon="true"
+                                    class="studioStrip"/>
+
+                                <List
+                                    items="{deploy>/tenantErrors}"
+                                    visible="{= ${deploy>/tenantErrors}.length > 0 }"
+                                    noDataText="No flows in ERROR status."
+                                    class="tenantErrorList">
+                                    <CustomListItem class="tenantErrorItem">
+                                        <VBox class="tenantErrorCard">
+                                            <HBox justifyContent="SpaceBetween" alignItems="Center" wrap="Wrap">
+                                                <Title text="{= 'Flow: ' + ${deploy>artifactName} }" level="H5" class="tenantErrorName"/>
+                                                <ObjectStatus text="ERROR" state="Error" icon="sap-icon://status-negative" class="statusPill"/>
+                                            </HBox>
+                                            <Text
+                                                text="{= ${deploy>artifactId} + (${deploy>deployedBy} ? ' · deployed by ' + ${deploy>deployedBy} : '') }"
+                                                class="tenantErrorMeta"/>
+                                            <Text
+                                                text="{deploy>error}"
+                                                wrapping="true"
+                                                class="deployErrorText"/>
+                                        </VBox>
+                                    </CustomListItem>
+                                </List>
+
+                            </VBox>
+                        </content>
+
+                    </Panel>
+
+                </VBox>
+
+                <!-- Right Workspace: Viewer Canvas, Empty State & Actions -->
+                <VBox renderType="Bare" class="rightWorkspace">
+
+                    <!-- Empty / Ready State before first generation -->
+                    <Panel
+                        id="emptyWorkspacePanel"
+                        visible="{= !${view>/generated} }"
+                        expandable="false"
+                        class="studioCard workspaceCard">
+                        <content>
+                            <VBox alignItems="Center" justifyContent="Center" class="workspaceEmptyState">
+                                <HBox alignItems="Center" justifyContent="Center" class="emptyStateIconBox">
+                                    <core:Icon src="sap-icon://workflow-tasks" size="2rem" class="emptyStateIcon"/>
+                                </HBox>
+                                <Title text="Integration Flow Workspace" level="H3" class="emptyStateTitle"/>
+                                <Text
+                                    text="Describe your integration scenario on the left and click Generate Integration Flow to inspect the arranged BPMN diagram, node details, and .iflw XML."
+                                    class="emptyStateDesc"/>
+                            </VBox>
+                        </content>
+                    </Panel>
+
+                    <!-- Generated Flow Workspace Card -->
+                    <Panel
+                        id="flowPanel"
+                        visible="{view>/generated}"
+                        expandable="false"
+                        class="studioCard workspaceCard">
+
+                        <content>
+                            <VBox class="workspaceCardInner">
+
+                                <!-- Canvas Header Meta (integrated above/inside viewer) -->
+                                <HBox
+                                    justifyContent="SpaceBetween"
+                                    alignItems="Center"
+                                    wrap="Wrap"
+                                    class="workspaceFlowHeader">
+
+                                    <VBox>
+                                        <HBox alignItems="Center" wrap="Wrap" class="workspaceTitleRow">
+                                            <Title
+                                                text="{= 'Generated Integration Flow: ' + ${view>/flowName} }"
+                                                level="H3"
+                                                class="workspaceFlowTitle"/>
+                                            <ObjectStatus
+                                                text="Generated"
+                                                state="Success"
+                                                icon="sap-icon://status-positive"
+                                                class="statusPill"/>
+                                        </HBox>
+                                        <Text
+                                            text="{= ${view>/generatedAt} ? 'Generated at ' + ${view>/generatedAt} : 'Generated from your business scenario' }"
+                                            class="workspaceSubtitle"/>
+                                    </VBox>
+
+                                </HBox>
+
+                                <!-- Flow visualization: <cpi-iflow-viewer> -->
+                                <VBox
+                                    id="flowVisualization"
+                                    class="flowVisualization">
+
+                                    <core:HTML
+                                        id="flowPreview"
+                                        content="{view>/previewHtml}"/>
+
+                                </VBox>
+
+                                <!-- Footer Status Banner + Action Bar -->
+                                <VBox class="workspaceFooter">
+
+                                    <MessageStrip
+                                        id="flowMessage"
+                                        text="{view>/generatedMessage}"
+                                        type="{view>/generatedMessageType}"
+                                        showIcon="true"
+                                        class="studioStrip workspaceStatusStrip"/>
+
+                                    <HBox justifyContent="Center" alignItems="Center" wrap="Wrap" class="workspaceActionRow">
+
+                                        <HBox alignItems="Center" wrap="Wrap" class="workspacePrimaryActions">
+                                            <Button
+                                                text="Download SAP Archive (.zip)"
+                                                icon="sap-icon://download"
+                                                tooltip="Save the rearranged integration flow .zip to this computer"
+                                                press=".onDownload"
+                                                class="secondaryCtaBtn"/>
+                                            <Button
+                                                text="Deploy to CPI"
+                                                icon="sap-icon://upload-to-cloud"
+                                                type="Emphasized"
+                                                enabled="{= ${deploy>/status} !== 'RUNNING' }"
+                                                press=".onDeploy"
+                                                class="primaryCtaBtn"/>
+                                        </HBox>
+
+                                    </HBox>
+
+                                </VBox>
+
+                            </VBox>
+                        </content>
+
+                    </Panel>
+
+                </VBox>
+
+            </HBox>
 
         </content>
 
