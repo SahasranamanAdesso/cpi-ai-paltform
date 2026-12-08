@@ -15,9 +15,9 @@ This branch connects to the CPI tenant with **OAuth2 client credentials** (from 
 | Compiler | `@cpi-ai/compiler` (`work`, `3046188`) | Builds the iFlow ZIP (`IFlow`, `compileToZip`) and rearranges it at build time (receivers above the process) |
 | Deployer | `@david10ten/deployer` (`CpiDeployer`) | Uploads and starts the artifact on the tenant |
 | Viewer | `srv/lib/iflow-viewer/` (read-only), `srv/generated-zip.js`, `app/iflowstudio/webapp/lib/iflow-viewer.js` | Read-only: returns the SVG, shape/edge snapshot and `.iflw` XML of the compiler ZIP, and renders it in iFlow Studio (zoom, pan, node details, XML tab). The platform never rearranges a ZIP |
-| Approuter | `cpi-ai-platform-approuter/` | Login (XSUAA) and routing to the service and UI on BTP |
-| Database | `db/` | HANA deployer container; no domain model yet |
-| Deployment descriptors | `mta.yaml`, `xs-security.json` | Cloud Foundry MTA build and services (XSUAA, HANA, connectivity, HTML5 repo) |
+| Approuter | `cpi-ai-platform-approuter/` | Login (XSUAA) and routing (`/cpi` and HTML5 repo) on BTP |
+| Database | `db/` | Legacy `undeploy.json` only; no domain model or HANA deployment |
+| Deployment descriptors | `mta.yaml`, `xs-security.json` | Cloud Foundry MTA build and services (XSUAA, destination, HTML5 repo) |
 
 ### CPI credential resolution
 
@@ -60,7 +60,7 @@ The selected model must accept image input. Vision support depends on the AI Hub
 | Requirement | Notes |
 |---|---|
 | Node.js | v24.22.2 with npm 11.19.1 (the versions used to verify this branch) |
-| Git with access to GitHub | `@cpi-ai/compiler`, `sap-integration-sdk` and `@david10ten/deployer` are installed from GitHub. The lockfile records them as `git+ssh://git@github.com/...`, so the machine needs a GitHub SSH key. Without one, tell git to use HTTPS: `git config --global url."https://github.com/".insteadOf "git@github.com:"` |
+| Git with access to GitHub | `@cpi-ai/compiler` and `@david10ten/deployer` are installed from public GitHub repositories over HTTPS (`git+https://...`), pinned to verified commits (`3046188` and `8ad11d5`). No SSH key is required. |
 | C++ toolchain and Python | Only if `better-sqlite3` (the local dev database) has to compile from source |
 | AI Hub API key | Needed for drafting and generation. Viewing a flow does not need it |
 | Cloud Foundry CLI (`cf`) | Only for building and deploying to BTP. Log in with `cf login` first |
@@ -75,7 +75,7 @@ cd cpi-ai-paltform
 npm ci          # exact versions from package-lock.json (use npm install when changing dependencies)
 ```
 
-No manual steps are needed. npm fetches the compiler from the `work` branch of `SahasranamanAdesso/cpi-ai-compiler` (commit `3046188`) and runs its install hook, which compiles it into `dist/` (including `dist/layout`). Both `@cpi-ai/compiler` and `sap-integration-sdk` point to that branch.
+No manual steps are needed. npm fetches `@cpi-ai/compiler` (`3046188`) and `@david10ten/deployer` (`8ad11d5`) over HTTPS and compiles the compiler into `dist/` (including `dist/layout`).
 
 ## Run locally
 
@@ -107,21 +107,107 @@ The script checks the service file for syntax, runs the compiler smoke test (wri
 
 The test files run one at a time (`--test-concurrency=1`). The compiler names its scratch folders with `Date.now()`, so parallel runs can collide. The CPI tenant client (`srv/cpi-tenant.js`) has no offline tests in this branch.
 
-## Build and deploy to BTP
+## Build and deploy to BTP (SAP Business Application Studio)
+
+### 1. BTP Cockpit prerequisites
+
+Ensure your target subaccount has entitlements for:
+- **Cloud Foundry Runtime** (≥ 1 GB recommended; `cpi-ai-platform-srv` uses 512M, `cpi-ai-platform-approuter` uses 256M)
+- **Authorization and Trust Management (`xsuaa`)**, plan `application`
+- **HTML5 Application Repository (`html5-apps-repo`)**, plans `app-host` and `app-runtime`
+- **Destination (`destination`)**, plan `lite`
+- **Process Integration Runtime (`it-rt`)**, plan `api` (if deploying flows to a CPI tenant)
+
+`mta.yaml` declares the XSUAA, destination, and HTML5 repo services. Unused HANA and Connectivity services are omitted. In production the app uses XSUAA (`cds.requires["[production]"].auth`) and the Settings dialog is read-only; keep `cpi-ai-platform-srv` at `instances: 1` because draft secrets and deployment state are stored in memory.
+
+### 2. Clone/pull, test, and build in BAS
 
 ```bash
-cf login -a <api-endpoint>      # target org and space
-npm run build                   # rimraf resources mta_archives && mbt build --mtar archive
-npm run deploy                  # cf deploy mta_archives/archive.mtar --retries 1
-npm run undeploy                # removes the app and its services (cf undeploy ... --delete-services)
+git clone https://github.com/SahasranamanAdesso/cpi-ai-paltform.git
+cd cpi-ai-paltform
+# Or, if already cloned in BAS:
+# git restore package-lock.json && git pull origin main
+
+npm ci && npm test && npm run build
 ```
 
-`mta.yaml` declares the services (XSUAA, HANA, connectivity, destination, HTML5 repo). In production the app uses XSUAA (`cds.requires["[production]"].auth`). The CPI credentials come from an `it-rt` service binding (plan `api`) or from environment variables of `cpi-ai-platform-srv`; the variables are listed in `.env.example`. In production the Settings dialog is read-only.
+This installs dependencies, runs the 30 offline tests, and generates `mta_archives/archive.mtar`. *(Note: on Windows, `npm run build` requires GNU `make` and can hit a file lock on `node_modules/mbt/unpacked_bin/mbt.exe` during `before-all`'s `npm ci`; build from SAP BAS / Linux.)*
+
+### 3. Log in to Cloud Foundry and deploy
+
+```bash
+cf target                                    # check current org/space
+cf login -a <api-endpoint> --sso             # or cf login -a <api-endpoint> -u <email>
+npm run deploy                               # cf deploy mta_archives/archive.mtar --retries 1
+```
+
+### 4. Configure environment variables and CPI credentials
+
+Pass values in single quotes (`'...'`) in bash so `$` and `!` inside secrets are not expanded:
+
+```bash
+# Primary AI Hub model (required)
+cf set-env cpi-ai-platform-srv AI_HUB_API_KEY '<primary-api-key>'
+cf set-env cpi-ai-platform-srv AI_HUB_URL 'https://adesso-ai-hub.3asabc.de/v1'
+cf set-env cpi-ai-platform-srv AI_HUB_MODEL '<model-name>'
+
+# Optional secondary fallback model
+cf set-env cpi-ai-platform-srv AI_HUB_SECONDARY_API_KEY '<secondary-api-key>'
+cf set-env cpi-ai-platform-srv AI_HUB_SECONDARY_URL 'https://adesso-ai-hub.3asabc.de/v1'
+cf set-env cpi-ai-platform-srv AI_HUB_SECONDARY_MODEL '<fallback-model-name>'
+
+# Target CPI package
+cf set-env cpi-ai-platform-srv CPI_PACKAGE_ID '<cpi-package-id>'
+```
+
+Then provide CPI tenant credentials using either:
+- **Bind an `it-rt` (`api` plan) service instance:**
+  ```bash
+  cf services
+  cf bind-service cpi-ai-platform-srv <it-rt-instance-name>
+  ```
+- **Or set the service key values as env vars:**
+  ```bash
+  cf set-env cpi-ai-platform-srv CPI_CLIENT_ID '<clientid>'
+  cf set-env cpi-ai-platform-srv CPI_CLIENT_SECRET '<clientsecret>'
+  cf set-env cpi-ai-platform-srv CPI_TOKEN_URL '<tokenurl>'
+  cf set-env cpi-ai-platform-srv CPI_API_BASE_URL '<api-base-url-without-/api/v1>'
+  ```
+
+Restart the backend to apply the environment changes:
+```bash
+cf restart cpi-ai-platform-srv
+```
+
+### 5. Allow the approuter callback URL in XSUAA (if needed)
+
+If browser login fails with `redirect_uri does not match the configuration`, add the approuter `/login/callback` URL to `cpi-ai-platform-auth`:
+
+```bash
+# Inspect base xsappname (strip the !t... suffix)
+cf env cpi-ai-platform-approuter | grep xsappname
+
+cf update-service cpi-ai-platform-auth -c '{
+  "xsappname": "<xsappname-without-!t-suffix>",
+  "tenant-mode": "dedicated",
+  "oauth2-configuration": {
+    "credential-types": ["binding-secret", "x509"],
+    "redirect-uris": [
+      "https://<approuter-host>/login/callback"
+    ]
+  }
+}'
+cf service cpi-ai-platform-auth    # wait for "update succeeded"
+cf restart cpi-ai-platform-approuter
+```
+
+Open the `cpi-ai-platform-approuter` route from `cf apps` in your browser and sign in via XSUAA. To remove the deployment later, run `npm run undeploy`.
 
 ## Troubleshooting
 
-- **`npm ci` fails with `Permission denied (publickey)`:** GitHub SSH access is missing. See Prerequisites.
-- **Port already in use:** another `cds watch` is running. Stop it, or start with `PORT=<n>`.
+- **`redirect_uri does not match the configuration` on login:** Update `cpi-ai-platform-auth` with `oauth2-configuration.redirect-uris` and restart `cpi-ai-platform-approuter` (see step 5 above).
+- **`cf deploy` fails with `Authentication has expired`:** Run `cf login -a <api-endpoint> --sso` again and retry `npm run deploy`.
+- **Port already in use locally:** another `cds watch` is running. Stop it, or start with `PORT=<n>`.
 - **Diagram shows a layout warning:** the compiler could not arrange one `.iflw` (for example, a routing loop), so it keeps the generator's layout. The `.zip` still contains the flow.
 
 ## Configuration and environment variables
@@ -169,7 +255,7 @@ See `.env.example`.
 ## Repository notes
 
 - Generated output (`output/`), dependencies (`node_modules/`), local secrets (`.env`) and build results (`gen/`, `mta_archives/`) are git-ignored.
-- `package.json` pins `@cpi-ai/compiler` and `sap-integration-sdk` to the `work` branch of the compiler repository (lockfile: `3046188`), and `@david10ten/deployer` to the `work-branch` ref.
+- `package.json` pins `@cpi-ai/compiler` to commit `3046188` and `@david10ten/deployer` to commit `8ad11d5` via `git+https://` URLs.
 - The read-only viewer is in `srv/lib/iflow-viewer/` (an adaptation of the cpi-ai-viewer project, which has no license file; check before redistributing).
 
 ## Learn more
