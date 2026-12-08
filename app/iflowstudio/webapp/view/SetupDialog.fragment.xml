@@ -262,65 +262,21 @@
                     <VBox>
 
                         <Text
-                            text="Optional. Needed only for the Deploy button. Copy the values from a service key of the Process Integration Runtime service (plan &quot;api&quot;) in the BTP cockpit."
+                            text="Optional. Needed only for the Deploy button. Name of a destination in the SAP BTP Destination service that points at your Process Integration Runtime tenant (OAuth2 Client Credentials). The credentials stay in that destination."
                             class="setupHelp sapUiTinyMarginBottom"/>
 
                         <Label
-                            text="Client ID"
-                            labelFor="cpiClientId"
+                            text="Destination name"
+                            labelFor="cpiDestinationName"
                             required="true"
                             class="sapUiSmallMarginTop"/>
 
                         <Input
-                            id="cpiClientId"
-                            value="{setup>/cpi/clientId}"
-                            placeholder="clientid from the service key"
+                            id="cpiDestinationName"
+                            value="{setup>/cpi/destinationName}"
+                            placeholder="bpa-integration"
                             liveChange=".onSettingsChange"
                             enabled="{setup>/canSave}"/>
-
-
-                        <Label
-                            text="Client secret"
-                            labelFor="cpiClientSecret"
-                            required="true"
-                            class="sapUiSmallMarginTop"/>
-
-                        <Input
-                            id="cpiClientSecret"
-                            value="{setup>/cpi/clientSecret}"
-                            placeholder="{= ${setup>/cpi/secretHint} ? 'Saved: ' + ${setup>/cpi/secretHint} + ' (leave empty to keep)' : 'clientsecret from the service key' }"
-                            type="{= ${setup>/showKeys} ? 'Text' : 'Password' }"
-                            liveChange=".onSettingsChange"
-                            enabled="{setup>/canSave}"/>
-
-
-                        <Label
-                            text="Token URL"
-                            labelFor="cpiTokenUrl"
-                            required="true"
-                            class="sapUiSmallMarginTop"/>
-
-                        <Input
-                            id="cpiTokenUrl"
-                            value="{setup>/cpi/tokenUrl}"
-                            placeholder="https://&lt;subdomain&gt;.authentication.&lt;region&gt;.hana.ondemand.com/oauth/token"
-                            liveChange=".onSettingsChange"
-                            enabled="{setup>/canSave}"/>
-
-
-                        <Label
-                            text="API base URL"
-                            labelFor="cpiApiBaseUrl"
-                            required="true"
-                            class="sapUiSmallMarginTop"/>
-
-                        <Input
-                            id="cpiApiBaseUrl"
-                            value="{setup>/cpi/apiBaseUrl}"
-                            placeholder="https://&lt;tenant&gt;.it-cpi&lt;nr&gt;.cfapps.&lt;region&gt;.hana.ondemand.com"
-                            liveChange=".onSettingsChange"
-                            enabled="{setup>/canSave}"/>
-
 
                         <Label
                             text="Package ID"

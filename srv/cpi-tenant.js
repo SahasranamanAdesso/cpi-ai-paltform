@@ -3,17 +3,19 @@
  * Client Credentials, Keystore entries) so the UI can offer real names
  * instead of the AI inventing them.
  *
- * Uses the Cloud Integration OData API (/api/v1/...) with OAuth2 client
- * credentials from an "it-rt" (plan "api") service key -- the same
- * resolution order as cpi-ai-deployer:
- *   1. VCAP_SERVICES binding (instance "cpi-ai-platform-api" or label "it-rt")
- *   2. CPI_CLIENT_ID / CPI_CLIENT_SECRET / CPI_TOKEN_URL / CPI_API_BASE_URL
+ * Uses the Cloud Integration OData API (/api/v1/...) through a SAP BTP
+ * destination (default name "bpa-integration", or CPI_DESTINATION_NAME).
+ * The destination holds the tenant URL and the OAuth2 client credentials;
+ * the SAP Cloud SDK resolves it and attaches the token, so this module
+ * never sees a client secret. The same destination is used by cpi-ai-deployer.
  *
- * The service key's role collection must include reading security
+ * The destination's technical user must be allowed to read security
  * material, otherwise the tenant answers 403.
  */
 
-const axios = require("axios");
+const { executeHttpRequest } = require("@sap-cloud-sdk/http-client");
+
+const DEFAULT_DESTINATION_NAME = "bpa-integration";
 
 /** RequiredInput kind -> Security Content entity set + how to read each entry. */
 const SECURITY_MATERIAL = {
@@ -31,52 +33,32 @@ const SECURITY_MATERIAL = {
   }
 };
 
-function resolveCredentials() {
-  if (process.env.VCAP_SERVICES) {
-    try {
-      const instances = Object.values(JSON.parse(process.env.VCAP_SERVICES)).flat();
-      const instance = instances.find(
-        (i) => i && (i.name === "cpi-ai-platform-api" || i.label === "it-rt")
-      );
-      const c = instance && (instance.credentials?.oauth || instance.credentials);
-      if (c?.clientid && c?.clientsecret && c?.tokenurl && c?.url) {
-        return { clientId: c.clientid, clientSecret: c.clientsecret, tokenUrl: c.tokenurl, apiBaseUrl: c.url };
-      }
-    } catch {
-      // fall through to env vars
-    }
-  }
-
-  const { CPI_CLIENT_ID, CPI_CLIENT_SECRET, CPI_TOKEN_URL, CPI_API_BASE_URL } = process.env;
-  if (CPI_CLIENT_ID && CPI_CLIENT_SECRET && CPI_TOKEN_URL && CPI_API_BASE_URL) {
-    return { clientId: CPI_CLIENT_ID, clientSecret: CPI_CLIENT_SECRET, tokenUrl: CPI_TOKEN_URL, apiBaseUrl: CPI_API_BASE_URL };
-  }
-  return null;
+/** Destination name for the CPI tenant: CPI_DESTINATION_NAME, else "bpa-integration". */
+function resolveDestinationName() {
+  return (process.env.CPI_DESTINATION_NAME || "").trim() || DEFAULT_DESTINATION_NAME;
 }
 
-let cachedToken = null;
-let cachedTokenExpiry = 0;
-
-async function getAccessToken(creds) {
-  if (cachedToken && Date.now() < cachedTokenExpiry - 30000) {
-    return cachedToken;
+/**
+ * One request to the CPI tenant through the destination. `config.url` is
+ * relative to the destination URL. HTTP errors keep `error.response`; other
+ * failures (destination missing, token not fetched) name the destination.
+ */
+async function cpiRequest(config) {
+  const destinationName = resolveDestinationName();
+  try {
+    return await executeHttpRequest({ destinationName }, config);
+  } catch (error) {
+    if (error.response) throw error;
+    throw Object.assign(
+      new Error(`CPI destination "${destinationName}" could not be used: ${error.message}`),
+      { cause: error }
+    );
   }
-  const response = await axios.post(
-    creds.tokenUrl,
-    new URLSearchParams({ grant_type: "client_credentials" }).toString(),
-    {
-      auth: { username: creds.clientId, password: creds.clientSecret },
-      headers: { "Content-Type": "application/x-www-form-urlencoded" }
-    }
-  );
-  cachedToken = response.data.access_token;
-  cachedTokenExpiry = Date.now() + response.data.expires_in * 1000;
-  return cachedToken;
 }
 
-/** True when tenant API credentials are configured. */
+/** True when a destination name is set (the default always is). Use the connection test to check the destination. */
 function isTenantConfigured() {
-  return resolveCredentials() !== null;
+  return resolveDestinationName().length > 0;
 }
 
 /**
@@ -90,19 +72,11 @@ async function listSecurityMaterial(kind) {
   if (!spec) {
     throw new Error(`No security material lookup for kind "${kind}"`);
   }
-  const creds = resolveCredentials();
-  if (!creds) {
-    throw new Error(
-      "CPI tenant API is not configured. Bind an it-rt (plan api) service instance, " +
-      "or set CPI_CLIENT_ID / CPI_CLIENT_SECRET / CPI_TOKEN_URL / CPI_API_BASE_URL."
-    );
-  }
-
-  const token = await getAccessToken(creds);
-  const response = await axios.get(
-    `${creds.apiBaseUrl}/api/v1/${spec.entitySet}`,
-    { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" } }
-  );
+  const response = await cpiRequest({
+    method: "GET",
+    url: `/api/v1/${spec.entitySet}`,
+    headers: { Accept: "application/json" }
+  });
   const entries = response.data?.d?.results || response.data?.value || [];
   return entries
     .map(spec.toItem)
@@ -118,17 +92,6 @@ async function listSecurityMaterial(kind) {
 // Same CSRF handshake CpiDeployer uses for its POSTs.
 // ----------------------------------------------------------------
 
-function requireCreds() {
-  const creds = resolveCredentials();
-  if (!creds) {
-    throw new Error(
-      "CPI tenant API is not configured. Bind an it-rt (plan api) service instance, " +
-      "or set CPI_CLIENT_ID / CPI_CLIENT_SECRET / CPI_TOKEN_URL / CPI_API_BASE_URL."
-    );
-  }
-  return creds;
-}
-
 // Set-Cookie lines carry attributes (Path, HttpOnly, ...). Only the
 // name=value pairs are sent back, joined the way a Cookie header expects.
 function cookieHeader(setCookie) {
@@ -138,13 +101,13 @@ function cookieHeader(setCookie) {
     .join("; ");
 }
 
-async function writeHeaders(creds) {
-  const token = await getAccessToken(creds);
-  const handshake = await axios.get(`${creds.apiBaseUrl}/api/v1/UserCredentials`, {
-    headers: { Authorization: `Bearer ${token}`, "X-CSRF-Token": "Fetch", Accept: "application/json" }
+async function writeHeaders() {
+  const handshake = await cpiRequest({
+    method: "GET",
+    url: "/api/v1/UserCredentials",
+    headers: { "X-CSRF-Token": "Fetch", Accept: "application/json" }
   });
   return {
-    Authorization: `Bearer ${token}`,
     "X-CSRF-Token": handshake.headers["x-csrf-token"],
     Cookie: cookieHeader(handshake.headers["set-cookie"]),
     "Content-Type": "application/json",
@@ -156,8 +119,8 @@ async function writeHeaders(creds) {
 function describeWriteError(error, name) {
   const status = error.response?.status;
   if (status === 401 || status === 403) {
-    return "The CPI API service key is not allowed to create security material. " +
-      "Add the role that grants write access to security material (e.g. WorkspaceArtifactsWrite / security content write) and try again.";
+    return "The CPI destination's user is not allowed to create security material. " +
+      "Grant it write access to security material (e.g. WorkspaceArtifactsWrite / security content write) and try again.";
   }
   if (status === 409) {
     return `A credential named "${name}" already exists on the tenant.`;
@@ -173,17 +136,31 @@ async function userCredentialExists(name) {
 }
 
 /**
+ * Reads one integration package. Used by the Settings connection test, which
+ * checks the destination, the authentication and the package in one call.
+ * @param {string} packageId
+ */
+async function getIntegrationPackage(packageId) {
+  return cpiRequest({
+    method: "GET",
+    url: `/api/v1/IntegrationPackages('${encodeURIComponent(packageId)}')`,
+    headers: { Accept: "application/json" },
+    timeout: 20000
+  });
+}
+
+/**
  * Creates a User Credential (Basic auth).
  * @param {{ name: string, user: string, password: string, description?: string }} material
  */
 async function createUserCredential({ name, user, password, description }) {
-  const creds = requireCreds();
   try {
-    await axios.post(
-      `${creds.apiBaseUrl}/api/v1/UserCredentials`,
-      { Name: name, Kind: "default", Description: description || "", User: user, Password: password, CompanyId: "" },
-      { headers: await writeHeaders(creds) }
-    );
+    await cpiRequest({
+      method: "POST",
+      url: "/api/v1/UserCredentials",
+      data: { Name: name, Kind: "default", Description: description || "", User: user, Password: password, CompanyId: "" },
+      headers: await writeHeaders()
+    });
   } catch (error) {
     throw new Error(describeWriteError(error, name));
   }
@@ -194,13 +171,13 @@ async function createUserCredential({ name, user, password, description }) {
  * @param {{ name: string, user: string, password: string, description?: string }} material
  */
 async function updateUserCredential({ name, user, password, description }) {
-  const creds = requireCreds();
   try {
-    await axios.put(
-      `${creds.apiBaseUrl}/api/v1/UserCredentials('${encodeURIComponent(name)}')`,
-      { Name: name, Kind: "default", Description: description || "", User: user, Password: password, CompanyId: "" },
-      { headers: await writeHeaders(creds) }
-    );
+    await cpiRequest({
+      method: "PUT",
+      url: `/api/v1/UserCredentials('${encodeURIComponent(name)}')`,
+      data: { Name: name, Kind: "default", Description: description || "", User: user, Password: password, CompanyId: "" },
+      headers: await writeHeaders()
+    });
   } catch (error) {
     throw new Error(describeWriteError(error, name));
   }
@@ -208,9 +185,13 @@ async function updateUserCredential({ name, user, password, description }) {
 
 module.exports = {
   SECURITY_MATERIAL_KINDS: Object.keys(SECURITY_MATERIAL),
+  DEFAULT_DESTINATION_NAME,
+  resolveDestinationName,
   isTenantConfigured,
+  getIntegrationPackage,
   listSecurityMaterial,
   userCredentialExists,
   createUserCredential,
   updateUserCredential
 };
+

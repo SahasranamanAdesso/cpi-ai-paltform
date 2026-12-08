@@ -168,7 +168,6 @@ sap.ui.define([
                 oStatus.cpi,
                 this._slotStatus(oStatus.cpi || {}, oCpiTest),
                 {
-                    clientSecret: "",
                     message: oCpiTest ? oCpiTest.message : "",
                     messageType: oCpiTest ? (oCpiTest.ok ? "Success" : "Error") : "None"
                 }
@@ -265,10 +264,7 @@ sap.ui.define([
             const trim = (v) => (v || "").trim();
 
             return {
-                clientId: trim(o.clientId),
-                clientSecret: trim(o.clientSecret),
-                tokenUrl: trim(o.tokenUrl),
-                apiBaseUrl: trim(o.apiBaseUrl),
+                destinationName: trim(o.destinationName),
                 packageId: trim(o.packageId)
             };
         },

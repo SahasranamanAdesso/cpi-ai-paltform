@@ -18,20 +18,14 @@ service CPIService {
     }
 
     type CpiStatus {
-        configured : Boolean;
-        clientId   : String;
-        secretHint : String;   // masked, never the full secret
-        tokenUrl   : String;
-        apiBaseUrl : String;
-        packageId  : String;
+        configured      : Boolean;
+        destinationName : String;   // SAP BTP destination for the CPI tenant
+        packageId       : String;
     }
 
     type CpiInput {
-        clientId     : String;
-        clientSecret : String;  // empty = keep the current secret
-        tokenUrl     : String;
-        apiBaseUrl   : String;
-        packageId    : String;
+        destinationName : String;
+        packageId       : String;
     }
 
     type SetupTestResult {

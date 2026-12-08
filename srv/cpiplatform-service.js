@@ -129,7 +129,7 @@ module.exports = cds.service.impl(function () {
 You are the AI translation layer for an SAP Integration Suite
 iFlow compiler.
 
-Translate the user's natural-language request into the exact
+Translate the user's natural-language request or image into the exact
 GENERIC JSON CONTRACT accepted by the compiler.
 
 The compiler capabilities below are the AUTHORITATIVE source
@@ -740,13 +740,11 @@ Return ONLY the complete compiler JSON.
     return `${key.slice(0, 3)}******${key.slice(-4)}`;
   }
 
-  // CPI tenant (Process Integration Runtime service key, plan "api")
+  // CPI tenant: name of the SAP BTP destination that points at the
+  // Process Integration Runtime tenant (credentials live in the destination)
   function readCpi() {
     return {
-      clientId: process.env.CPI_CLIENT_ID || "",
-      clientSecret: process.env.CPI_CLIENT_SECRET || "",
-      tokenUrl: process.env.CPI_TOKEN_URL || "",
-      apiBaseUrl: process.env.CPI_API_BASE_URL || "",
+      destinationName: tenant.resolveDestinationName(),
       packageId: process.env.CPI_PACKAGE_ID || "cpipackage"
     };
   }
@@ -755,80 +753,40 @@ Return ONLY the complete compiler JSON.
 
     const c = readCpi();
 
-    let configured = false;
-
-    try {
-      // Also true when an it-rt service is bound on BTP
-      require("@david10ten/deployer").resolveCredentials();
-      configured = true;
-    } catch (e) {
-      configured = false;
-    }
-
+    // A destination name is always set (default "bpa-integration"); the
+    // Settings connection test checks that the destination really resolves
     return {
-      configured,
-      clientId: c.clientId,
-      secretHint: maskKey(c.clientSecret),
-      tokenUrl: c.tokenUrl,
-      apiBaseUrl: c.apiBaseUrl,
+      configured: !!c.destinationName,
+      destinationName: c.destinationName,
       packageId: c.packageId
     };
   }
 
-  // Empty secret means "keep the current one"
   function resolveCpiInput(data = {}) {
 
-    const current = readCpi();
     const trim = (v) => (v || "").trim();
 
     return {
-      clientId: trim(data.clientId),
-      clientSecret: trim(data.clientSecret) || current.clientSecret,
-      tokenUrl: trim(data.tokenUrl),
-      apiBaseUrl: normalizeUrl(data.apiBaseUrl),
+      destinationName: trim(data.destinationName) || tenant.DEFAULT_DESTINATION_NAME,
       packageId: trim(data.packageId) || "cpipackage"
     };
   }
 
-  // Fetches an OAuth token and lists packages: checks the token
-  // URL, the client credentials and the API base URL
+  // Reads the package through the destination: checks the destination,
+  // its OAuth2 client credentials and the package in one call
   async function testCpi(cpi) {
 
-    const missing = [
-      ["clientId", "Client ID"],
-      ["clientSecret", "Client secret"],
-      ["tokenUrl", "Token URL"],
-      ["apiBaseUrl", "API base URL"]
-    ].filter(([k]) => !cpi[k]).map(([, label]) => label);
-
-    if (missing.length) {
+    if (!cpi.destinationName) {
       return {
         slot: "cpi",
         ok: false,
-        message: `Missing: ${missing.join(", ")}.`
+        message: "Missing: Destination name."
       };
     }
 
     try {
 
-      const deployer = new CpiDeployer({ credentials: cpi });
-      const token = await deployer.getAccessToken();
-
-      await axios.get(
-        `${cpi.apiBaseUrl}/api/v1/IntegrationPackages('${encodeURIComponent(cpi.packageId)}')`,
-        {
-          timeout: 20000,
-          headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }
-        }
-      ).catch((error) => {
-        if (error.response?.status === 404) {
-          throw Object.assign(
-            new Error(`Connected, but package "${cpi.packageId}" does not exist on the tenant.`),
-            { packageMissing: true }
-          );
-        }
-        throw error;
-      });
+      await tenant.getIntegrationPackage(cpi.packageId);
 
       return {
         slot: "cpi",
@@ -838,27 +796,28 @@ Return ONLY the complete compiler JSON.
 
     } catch (error) {
 
-      if (error.packageMissing) {
-        return { slot: "cpi", ok: false, message: error.message };
-      }
-
-      const isTokenCall =
-        error.config?.url === cpi.tokenUrl;
-
-      if (isTokenCall && error.response?.status === 401) {
+      if (error.response?.status === 404) {
         return {
           slot: "cpi",
           ok: false,
-          message: "Client ID or secret was rejected by the token URL."
+          message: `Connected, but package "${cpi.packageId}" does not exist on the tenant.`
+        };
+      }
+
+      if (error.response?.status === 401) {
+        return {
+          slot: "cpi",
+          ok: false,
+          message: `CPI rejected the destination "${cpi.destinationName}" (HTTP 401). Check its OAuth2 client credentials in the BTP cockpit.`
         };
       }
 
       return {
         slot: "cpi",
         ok: false,
-        message:
-          (isTokenCall ? "Token request failed: " : "") +
-          (error.response ? describeCpiError(error) : `Could not reach ${error.config?.url || "the tenant"} (${error.code || error.message}).`)
+        message: error.response
+          ? describeCpiError(error)
+          : error.message
       };
     }
   }
@@ -1169,18 +1128,15 @@ Return ONLY the complete compiler JSON.
         values[`${prefix}_MODEL`] = unset ? null : config.model;
       }
 
-      // CPI section is optional; saved when anything was entered
+      // CPI section is optional; saved when a destination name was entered
       const cpi =
         resolveCpiInput(req.data.cpi);
 
       const hasCpi =
-        cpi.clientId || cpi.tokenUrl || cpi.apiBaseUrl;
+        (req.data.cpi?.destinationName || "").trim();
 
       if (hasCpi) {
-        values.CPI_CLIENT_ID = cpi.clientId;
-        values.CPI_CLIENT_SECRET = cpi.clientSecret;
-        values.CPI_TOKEN_URL = cpi.tokenUrl;
-        values.CPI_API_BASE_URL = cpi.apiBaseUrl;
+        values.CPI_DESTINATION_NAME = cpi.destinationName;
         values.CPI_PACKAGE_ID = cpi.packageId;
       }
 
@@ -2454,7 +2410,8 @@ async function buildFlow(prompt) {
   // CPI DEPLOYMENT
   //
   // Uses @david10ten/deployer. Credentials come from the
-  // Settings dialog (CPI_* in .env) or a bound it-rt service.
+  // Uses @david10ten/deployer. Every CPI call goes through the SAP BTP
+  // destination named in Settings (default "bpa-integration").
   //
   // Deployments run in the background; the UI polls
   // deploymentStatus. Failed deployments keep the prompt and
@@ -2474,7 +2431,7 @@ async function buildFlow(prompt) {
   function getDeployer() {
     // Created per call so changes from the Settings dialog
     // apply immediately
-    return new CpiDeployer();
+    return new CpiDeployer({ destinationName: readCpi().destinationName });
   }
 
   function toBuffer(zip) {
@@ -2514,7 +2471,7 @@ async function buildFlow(prompt) {
       (typeof data === "string" ? data.slice(0, 500) : null);
 
     if (status === 401) {
-      return "CPI rejected the credentials (HTTP 401). Check client ID, secret and token URL in Settings.";
+      return "CPI rejected the request (HTTP 401). Check the OAuth2 client credentials of the CPI destination in BTP.";
     }
 
     if (status === 403) {
@@ -2762,9 +2719,6 @@ Return ONLY JSON.
 
       const deployer =
         getDeployer();
-
-      // Fails fast with a clear message when credentials are missing
-      deployer.getCredentials();
 
       updateDeployment(d, {
         phase: `Uploading "${d.artifactId}" to package "${d.packageId}"...`
