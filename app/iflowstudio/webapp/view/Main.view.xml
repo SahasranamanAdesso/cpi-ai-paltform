@@ -3,6 +3,7 @@
     xmlns:mvc="sap.ui.core.mvc"
     xmlns="sap.m"
     xmlns:core="sap.ui.core"
+    xmlns:unified="sap.ui.unified"
     displayBlock="true">
 
     <Page
@@ -99,6 +100,43 @@
 Receive orders through HTTPS. Validate the order. Route domestic and international orders differently. Enrich international orders and finally send the result to an HTTP service."
                             value="{view>/scenario}"
                             class="scenarioInput"/>
+
+                        <!-- Attached images (sent with the description) -->
+                        <unified:FileUploader
+                            id="imageUploader"
+                            multiple="true"
+                            fileType="png,jpg,jpeg,webp"
+                            buttonOnly="true"
+                            buttonText="Attach images"
+                            tooltip="PNG, JPG, JPEG or WEBP. Up to 3 images, 3 MB each."
+                            change=".onImagesSelected"
+                            class="sapUiTinyMarginTop"/>
+
+                        <Text
+                            text="Up to 3 images (PNG, JPG, JPEG, WEBP, 3 MB each). They are sent to the AI model with your description, so do not attach screenshots that contain secrets."
+                            class="scenarioHint"/>
+
+                        <HBox
+                            id="imagePreviewRow"
+                            wrap="Wrap"
+                            class="sapUiTinyMarginTop"
+                            items="{view>/images}">
+                            <VBox class="sapUiTinyMarginEnd sapUiTinyMarginBottom">
+                                <Image
+                                    src="{view>dataUrl}"
+                                    alt="{view>name}"
+                                    width="5rem"
+                                    height="5rem"
+                                    densityAware="false"/>
+                                <Text text="{view>name}" maxLines="1"/>
+                                <Button
+                                    icon="sap-icon://decline"
+                                    type="Transparent"
+                                    tooltip="Remove image"
+                                    press=".onRemoveImage"/>
+                            </VBox>
+                        </HBox>
+
 
 
                         <!-- Examples -->

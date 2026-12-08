@@ -19,7 +19,7 @@
   },
   "scripts": {
     "start": "cds-serve",
-    "test": "node test-compiler.js && node --test test/security-material.test.js",
+    "test": "node test-compiler.js && node --test test/security-material.test.js test/image-validation.test.js",
     "watch-iflowstudio": "cds watch --open iflowstudio/index.html?sap-ui-xx-viewCache=false --livereload false",
     "undeploy": "cf undeploy cpi-ai-platform --delete-services --delete-service-keys --delete-service-brokers",
     "build": "rimraf resources mta_archives && mbt build --mtar archive",

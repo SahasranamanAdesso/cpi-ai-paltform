@@ -32,6 +32,14 @@ sap.ui.define([
     "use strict";
 
     /** RequiredInput kinds that are picked from the tenant's security material. */
+    // Image limits; the server checks them again (srv/image-validation.js)
+    const IMAGE_RULES = {
+        maxCount: 3,
+        maxFileBytes: 3 * 1024 * 1024,
+        maxTotalBytes: 8 * 1024 * 1024,
+        typeByExtension: { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp" }
+    };
+
     const SECURITY_KINDS = {
         UserCredential: "User Credentials",
         OAuth2ClientCredential: "OAuth2 Client Credentials",
@@ -70,7 +78,8 @@ sap.ui.define([
                 new JSONModel({
                     generating: false,
                     generated: false,
-                    flowName: ""
+                    flowName: "",
+                    images: []
                 }),
                 "view"
             );
@@ -378,7 +387,8 @@ sap.ui.define([
 
                 // Reuse the generated flow only while the scenario is unchanged
                 const oGenerated =
-                    this._oGenerated && this._oGenerated.prompt === sPrompt
+                    this._oGenerated && this._oGenerated.prompt === sPrompt &&
+                    this._oGenerated.imagesKey === this._imagesKey()
                         ? this._oGenerated
                         : null;
 
@@ -645,6 +655,126 @@ sap.ui.define([
             this._discardUnsavedSettings();
         },
 
+        // ------------------------------------------------------------
+        // Attached images (sent with the scenario to draftFlow)
+        // ------------------------------------------------------------
+
+        onImagesSelected: async function (oEvent) {
+
+            const oUploader = oEvent.getSource();
+            const aFiles = Array.from(oEvent.getParameter("files") || []);
+            oUploader.clear();
+
+            const oViewModel = this.getView().getModel("view");
+            const aImages = oViewModel.getProperty("/images").slice();
+
+            for (const oFile of aFiles) {
+
+                const sProblem = this._imageProblem(oFile, aImages);
+
+                if (sProblem) {
+                    MessageToast.show(`${oFile.name}: ${sProblem}`, { duration: 5000 });
+                    continue;
+                }
+
+                try {
+                    aImages.push(await this._readImage(oFile));
+                } catch (error) {
+                    MessageToast.show(`${oFile.name}: the file could not be read.`, { duration: 5000 });
+                }
+            }
+
+            oViewModel.setProperty("/images", aImages);
+        },
+
+        // Returns why a file cannot be attached, or null when it can
+        _imageProblem: function (oFile, aAttached) {
+
+            if (!["image/png", "image/jpeg", "image/webp"].includes(this._mediaTypeOf(oFile))) {
+                return "use a PNG, JPG, JPEG or WEBP image.";
+            }
+
+            if (aAttached.length >= IMAGE_RULES.maxCount) {
+                return `you can attach at most ${IMAGE_RULES.maxCount} images.`;
+            }
+
+            if (oFile.size > IMAGE_RULES.maxFileBytes) {
+                return "the image is larger than 3 MB.";
+            }
+
+            const iTotal = aAttached.reduce((iSum, o) => iSum + o.size, oFile.size);
+
+            if (iTotal > IMAGE_RULES.maxTotalBytes) {
+                return "the images are larger than 8 MB in total.";
+            }
+
+            return null;
+        },
+
+        // Browsers sometimes leave file.type empty, so fall back to the extension
+        _mediaTypeOf: function (oFile) {
+
+            if (oFile.type === "image/jpg") {
+                return "image/jpeg";
+            }
+
+            return oFile.type || IMAGE_RULES.typeByExtension[(oFile.name.split(".").pop() || "").toLowerCase()];
+        },
+
+        _readImage: function (oFile) {
+
+            return new Promise((resolve, reject) => {
+
+                const oReader = new FileReader();
+
+                oReader.onload = () => {
+                    const sDataUrl = oReader.result;
+                    resolve({
+                        name: oFile.name,
+                        mediaType: this._mediaTypeOf(oFile),
+                        size: oFile.size,
+                        // Base64 without the "data:...;base64," prefix
+                        data: sDataUrl.slice(sDataUrl.indexOf(",") + 1),
+                        dataUrl: sDataUrl
+                    });
+                };
+
+                oReader.onerror = () => reject(oReader.error);
+                oReader.readAsDataURL(oFile);
+            });
+        },
+
+        onRemoveImage: function (oEvent) {
+
+            const iIndex = Number(
+                oEvent.getSource().getBindingContext("view").getPath().split("/").pop()
+            );
+
+            const oViewModel = this.getView().getModel("view");
+            const aImages = oViewModel.getProperty("/images").slice();
+            aImages.splice(iIndex, 1);
+            oViewModel.setProperty("/images", aImages);
+        },
+
+        // JSON list for draftFlow, or null when nothing is attached
+        _imagesPayload: function () {
+
+            const aImages = this.getView().getModel("view").getProperty("/images");
+
+            return aImages.length
+                ? JSON.stringify(aImages.map(({ name, mediaType, data }) => ({ name, mediaType, data })))
+                : null;
+        },
+
+        // Identifies the attached images, so a generated flow is reused only
+        // while they are unchanged
+        _imagesKey: function () {
+
+            return this.getView().getModel("view").getProperty("/images")
+                .map(o => `${o.name}:${o.size}`)
+                .join("|");
+        },
+
         onGenerateIntegrationFlow: async function () {
 
             if (!this.getView().getModel("setup").getProperty("/configured")) {
@@ -666,8 +796,13 @@ sap.ui.define([
 
                 MessageToast.show("Generating integration flow...");
 
-                const oResult = await this._callAction("draftFlow", { prompt: sPrompt });
+                const sImagesKey = this._imagesKey();
+                const oResult = await this._callAction("draftFlow", {
+                    prompt: sPrompt,
+                    images: this._imagesPayload()
+                });
                 this._sDraftPrompt = sPrompt;
+                this._sDraftImagesKey = sImagesKey;
 
                 oViewModel.setProperty("/flowName", oResult.flowName);
 
@@ -838,8 +973,13 @@ sap.ui.define([
         // Deploy without an approved flow: draft it, then ask only what is open
         _reviewAndDeploy: async function (sPrompt) {
 
-            const oDraft = await this._callAction("draftFlow", { prompt: sPrompt });
+            const sImagesKey = this._imagesKey();
+            const oDraft = await this._callAction("draftFlow", {
+                prompt: sPrompt,
+                images: this._imagesPayload()
+            });
             this._sDraftPrompt = sPrompt;
+            this._sDraftImagesKey = sImagesKey;
 
             if (this._needsDecisions(oDraft)) {
                 this._openInputsDialog(oDraft, "deploy");
@@ -935,6 +1075,7 @@ sap.ui.define([
             // Deploy ships exactly this flow instead of regenerating it
             this._oGenerated = {
                 prompt: this._sDraftPrompt,
+                imagesKey: this._sDraftImagesKey,
                 flowJson: JSON.stringify(oResult.compilerJson),
                 // Needed again at deploy time, when the credentials the
                 // prompt defined are created (the passwords stay on the server)

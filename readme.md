@@ -30,7 +30,7 @@ Without either, CPI calls fail with a message that names both options. The token
 ### Request flow
 
 1. **Setup**: `getSetupStatus` / `testSetup` / `saveSetup` manage AI Hub models and CPI settings. The connection test checks the token and that the package exists (`IntegrationPackages`).
-2. **Draft**: `draftFlow(prompt)` asks the AI for a draft and the inputs it needs. Passwords are moved into a server-side secret store (30-minute TTL). The AI only sees redacted JSON.
+2. **Draft**: `draftFlow(prompt, images)` asks the AI for a draft and the inputs it needs. Passwords are moved into a server-side secret store (30-minute TTL). The AI only sees redacted JSON.
 3. **Complete**: `completeFlow(draft, inputs, draftId)` applies the selections and returns `{ fileName, zipBase64 }`.
 4. **Deploy**: `deployFlow` compiles the flow, creates pending User Credentials on the tenant (reuse or overwrite as chosen), and uploads through `CpiDeployer`. `deploymentStatus` polls progress. `fixAndRedeploy` sends the SAP error back to the AI, regenerates and redeploys, up to 5 attempts per deployment.
 5. **Inspect**: `listDeploymentErrors` lists artifacts in ERROR status on the tenant.
@@ -38,6 +38,12 @@ Without either, CPI calls fail with a message that names both options. The token
 ### AI models
 
 Calls go to `<AI_HUB_URL>/chat/completions` with a Bearer key. The **primary** model is always tried first. If it fails, the **secondary** model (when configured) answers and the header shows the fallback reason.
+
+### Image attachments
+
+Users can attach up to 3 images (PNG, JPG, JPEG, WEBP, 3 MB each, 8 MB in total) to the scenario. They are sent with the text to `draftFlow` as `images` (a JSON list of `{ name, mediaType, data }`, base64). The server checks the type, size and the file's leading bytes. The images are not stored, and are not re-sent by `fixAndRedeploy`, which works from the generated JSON and the SAP error.
+
+The selected model must accept image input. Vision support depends on the AI Hub and the model, and has not been verified against the live hub yet.
 
 ## Setup
 

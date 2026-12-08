@@ -23,6 +23,11 @@ const {
 const tenant = require("./cpi-tenant");
 const { CpiDeployer } = require("@david10ten/deployer");
 
+const {
+  parseImages,
+  buildUserContent
+} = require("./image-validation");
+
 module.exports = cds.service.impl(function () {
 
   // ============================================================
@@ -1325,7 +1330,7 @@ Return ONLY the complete compiler JSON.
     );
   }
 
-  async function generateCompilerJson(prompt) {
+  async function generateCompilerJson(prompt, images = []) {
 
     if (!prompt || !prompt.trim()) {
       throw new Error("Prompt is required");
@@ -1366,7 +1371,8 @@ Return ONLY the complete compiler JSON.
             },
             {
               role: "user",
-              content: currentPrompt
+              // Retry prompts keep the attached images
+              content: buildUserContent(currentPrompt, images)
             }
           ]
         });
@@ -2188,6 +2194,14 @@ async function buildFlow(prompt) {
         );
       }
 
+      let images;
+
+      try {
+        images = parseImages(req.data?.images);
+      } catch (error) {
+        return req.error(400, error.message);
+      }
+
       try {
 
         // The AI puts credentials the user typed into "securityMaterial".
@@ -2196,7 +2210,7 @@ async function buildFlow(prompt) {
         const { json: draft, material } =
           extractSecurityMaterial(
             normalizeResourceNames(
-              await generateCompilerJson(prompt)
+              await generateCompilerJson(prompt, images)
             )
           );
 

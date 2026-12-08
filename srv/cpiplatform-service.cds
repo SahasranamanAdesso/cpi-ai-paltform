@@ -1,4 +1,6 @@
 @path: '/cpi'
+// Base64 images travel in draftFlow; the default 100 kb limit would reject them
+@cds.server.body_parser.limit: '12mb'
 service CPIService {
      @(Core: {
         MediaType: 'application/zip',
@@ -137,8 +139,10 @@ service CPIService {
     ) returns String;
 
     // Prompt -> AI draft + environment inputs to select (JSON string)
+    // images = optional JSON list of { name, mediaType, data (base64) }
     action draftFlow(
-        prompt : String
+        prompt : String,
+        images : LargeString
     ) returns String;
 
     // Real security material names from the CPI tenant (JSON string)
