@@ -1,5 +1,13 @@
 {
-  "authenticationMethod": "none",
-  "routes": [],
-  "welcomeFile": "/iflowstudio"
+  "authenticationMethod": "route",
+  "welcomeFile": "/iflowstudio/index.html",
+  "routes": [
+    {
+      "source": "^/cpi/(.*)$",
+      "target": "/cpi/$1",
+      "destination": "srv-api",
+      "authenticationType": "xsuaa",
+      "csrfProtection": false
+    }
+  ]
 }
