@@ -8,6 +8,7 @@ const {
   fromJson,
   validate,
   compileToZip,
+  compileToZipWithReport,
   getRequiredInputs,
   applyInputs,
   withDraftPlaceholders
@@ -22,6 +23,8 @@ const {
 
 const tenant = require("./cpi-tenant");
 const { CpiDeployer } = require("@david10ten/deployer");
+const { readGeneratedZip } = require("./generated-zip");
+const { inspectFlowFile } = require("./lib/iflow-viewer");
 
 const {
   parseImages,
@@ -2084,6 +2087,7 @@ async function buildFlow(prompt) {
         }
 
 
+        // The compiler has already rearranged the ZIP; it is passed through as is
         console.log(
           `ZIP ready for download: ${zipBuffer.length} bytes`
         );
@@ -2322,6 +2326,40 @@ async function buildFlow(prompt) {
   // exactly the flow that gets compiled.
   // ============================================================
 
+  // Read-only inspection of any .iflw or .zip (base64): SVG diagram,
+  // shape/edge snapshot and the .iflw XML. Nothing is rearranged or stored.
+  this.on(
+    "inspectFlow",
+    async (req) => {
+
+      const fileName = String(req.data?.fileName || "");
+      const content = String(req.data?.content || "").trim();
+
+      if (!content || !/^[A-Za-z0-9+/=\r\n]+$/.test(content)) {
+        return req.error(400, "The file content must be base64.");
+      }
+
+      try {
+
+        return JSON.stringify(
+          inspectFlowFile(
+            Buffer.from(content, "base64"),
+            { fileName, includeSvg: true }
+          )
+        );
+
+      } catch (error) {
+
+        return req.error(
+          422,
+          `The file could not be read as an iFlow: ${error.message}`
+        );
+
+      }
+
+    }
+  );
+
   this.on(
     "completeFlow",
     async (req) => {
@@ -2429,15 +2467,31 @@ async function buildFlow(prompt) {
           );
         }
 
-        const zip =
-          await compileToZip(flow);
+        // The compiler returns the ZIP already rearranged, and its report says
+        // which .iflw (if any) kept the generator's layout. The platform only
+        // reads the ZIP to build the preview.
+        const { zip, layout } =
+          await compileToZipWithReport(flow);
+
+        const zipName =
+          `${completed.name || "AIGeneratedFlow"}.zip`;
+
+        const view =
+          readGeneratedZip(
+            toBuffer(zip),
+            zipName,
+            { includeSvg: true }
+          );
+
+        const skipped =
+          (layout?.iflows || []).filter(i => i.status === "skipped");
 
         return JSON.stringify({
           flowName:
             completed.name ||
             "AIGeneratedFlow",
           fileName:
-            `${completed.name || "AIGeneratedFlow"}.zip`,
+            zipName,
           compilerJson:
             completed,
           // Created on deploy, not now: a downloaded ZIP references these
@@ -2445,7 +2499,20 @@ async function buildFlow(prompt) {
           pendingCredentials:
             material.map(m => m.name),
           zipBase64:
-            Buffer.from(zip).toString("base64")
+            toBuffer(zip).toString("base64"),
+          // Rearranged flow for the viewer in the UI: { name, svg, snapshot, xml }
+          preview:
+            view.preview,
+          // SVG only, kept for older clients
+          previewSvg:
+            view.previewSvg,
+          layoutArranged:
+            skipped.length === 0,
+          layoutWarnings: [
+            ...(layout?.warnings || []),
+            ...skipped.map(i => i.reason || `${i.name}: layout skipped`),
+            ...view.warnings
+          ]
         });
 
       } catch (error) {
@@ -2771,6 +2838,7 @@ Return ONLY JSON.
 
       updateDeployment(d, { phase: "Compiling the iFlow ZIP..." });
 
+      // Deployed in the same rearranged layout the user downloads
       const zipBuffer =
         toBuffer(await compileToZip(flow));
 

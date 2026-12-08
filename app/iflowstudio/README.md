@@ -24,7 +24,7 @@ AI enabled studio for CPI
 
 -   This app has been generated using the SAP Fiori tools - App Generator, as part of the SAP Fiori tools suite.  To launch the generated app, start your CAP project:  and navigate to the following location in your browser:
 
-http://localhost:4004/iflowstudio/webapp/index.html
+http://localhost:4004/iflowstudio/index.html
 
 #### Pre-requisites:
 

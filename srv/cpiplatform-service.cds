@@ -159,6 +159,13 @@ service CPIService {
         draftId : String
     ) returns String;
 
+    // Read-only: any .iflw or .zip (content = base64) -> JSON string with
+    // { kind, fileName, iflowCount, iflows: [{ path, name, snapshot, svg, xml }] }
+    action inspectFlow(
+        fileName : String,
+        content  : LargeString
+    ) returns String;
+
     function downloadFlow(
         prompt : String
     ) returns FlowZip;

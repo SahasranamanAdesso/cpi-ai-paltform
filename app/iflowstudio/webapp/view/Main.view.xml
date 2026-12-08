@@ -417,21 +417,23 @@ Receive orders through HTTPS. Validate the order. Route domestic and internation
                         </HBox>
 
 
-                        <!-- Flow visualization -->
-                        <HBox
+                        <!-- Flow visualization: the rearranged iFlow, as generated -->
+                        <VBox
                             id="flowVisualization"
-                            justifyContent="Center"
-                            alignItems="Center"
-                            wrap="Wrap"
                             class="flowVisualization">
 
-                        </HBox>
+                            <core:HTML
+                                id="flowPreview"
+                                content="{view>/previewHtml}"/>
+
+                        </VBox>
 
 
-                        <!-- Validation -->
+                        <!-- Status -->
                         <MessageStrip
-                            text="Integration flow generated successfully. You can validate it before downloading the SAP artifact."
-                            type="Success"
+                            id="flowMessage"
+                            text="{view>/generatedMessage}"
+                            type="{view>/generatedMessageType}"
                             showIcon="true"
                             class="sapUiMediumMarginTop"/>
 
@@ -455,6 +457,7 @@ Receive orders through HTTPS. Validate the order. Route domestic and internation
                                 text="Download .zip"
                                 icon="sap-icon://download"
                                 type="Emphasized"
+                                tooltip="Save the rearranged integration flow .zip to this computer"
                                 press=".onDownload"/>
 
                         </Toolbar>

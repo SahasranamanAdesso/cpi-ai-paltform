@@ -78,7 +78,12 @@
     padding: 2rem;
     background: #f7f9fb;
     border-radius: 10px;
-    gap: 1rem;
+}
+
+.flowPreviewEmpty {
+    color: #5f6b7a;
+    text-align: center;
+    padding: 2rem 0;
 }
 
 .flowNode {

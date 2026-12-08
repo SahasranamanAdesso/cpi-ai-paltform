@@ -12,7 +12,9 @@ sap.ui.define([
     "sap/m/RadioButton",
     "sap/m/RadioButtonGroup",
     "sap/m/VBox",
-    "sap/ui/core/ListItem"
+    "sap/ui/core/ListItem",
+    // Registers the <cpi-iflow-viewer> element used for the flow preview
+    "iflowstudio/lib/iflow-viewer"
 ], function (
     Controller,
     JSONModel,
@@ -27,7 +29,8 @@ sap.ui.define([
     RadioButton,
     RadioButtonGroup,
     VBox,
-    ListItem
+    ListItem,
+    IflowViewer
 ) {
     "use strict";
 
@@ -79,6 +82,9 @@ sap.ui.define([
                     generating: false,
                     generated: false,
                     flowName: "",
+                    previewHtml: "",
+                    generatedMessage: "",
+                    generatedMessageType: "Success",
                     images: []
                 }),
                 "view"
@@ -386,11 +392,7 @@ sap.ui.define([
             try {
 
                 // Reuse the generated flow only while the scenario is unchanged
-                const oGenerated =
-                    this._oGenerated && this._oGenerated.prompt === sPrompt &&
-                    this._oGenerated.imagesKey === this._imagesKey()
-                        ? this._oGenerated
-                        : null;
+                const oGenerated = this._currentGenerated();
 
                 if (!oGenerated) {
                     // Nothing approved for this scenario yet: review it first, so
@@ -816,7 +818,7 @@ sap.ui.define([
                 }
 
                 // Everything was stated in the prompt -- compile directly.
-                await this._completeAndDownload(oResult, {}, {});
+                await this._completeFlow(oResult, {}, {});
 
             } catch (error) {
                 console.error("Integration flow generation failed:", error);
@@ -924,7 +926,7 @@ sap.ui.define([
                 contentWidth: "36rem",
                 content: [oContent],
                 beginButton: new Button({
-                    text: sMode === "deploy" ? "Deploy" : "Generate ZIP",
+                    text: sMode === "deploy" ? "Deploy" : "Generate",
                     type: "Emphasized",
                     press: async () => {
                         const oValues = this._collectInputs(oModel);
@@ -937,7 +939,7 @@ sap.ui.define([
                             if (sMode === "deploy") {
                                 await this._completeAndDeploy(oDraftResult, oValues, oResolutions);
                             } else {
-                                await this._completeAndDownload(oDraftResult, oValues, oResolutions);
+                                await this._completeFlow(oDraftResult, oValues, oResolutions);
                             }
                             oDialog.close();
                         } catch (error) {
@@ -1055,28 +1057,22 @@ sap.ui.define([
             return oValues;
         },
 
-        _completeAndDownload: async function (oDraftResult, oValues, oResolutions) {
+        // Compiles the approved draft and shows it for review. Nothing is
+        // downloaded here: the user saves the ZIP with "Download .zip".
+        _completeFlow: async function (oDraftResult, oValues, oResolutions) {
             const oResult = await this._callAction("completeFlow", {
                 draft: JSON.stringify(oDraftResult.draft),
                 inputs: JSON.stringify(oValues),
                 draftId: oDraftResult.draftId || null
             });
 
-            const aBytes = Uint8Array.from(atob(oResult.zipBase64), c => c.charCodeAt(0));
-            const sObjectUrl = window.URL.createObjectURL(new Blob([aBytes], { type: "application/zip" }));
-            const oLink = document.createElement("a");
-            oLink.href = sObjectUrl;
-            oLink.download = oResult.fileName;
-            document.body.appendChild(oLink);
-            oLink.click();
-            oLink.remove();
-            window.URL.revokeObjectURL(sObjectUrl);
-
-            // Deploy ships exactly this flow instead of regenerating it
+            // Download and deploy both ship exactly this flow instead of regenerating it
             this._oGenerated = {
                 prompt: this._sDraftPrompt,
                 imagesKey: this._sDraftImagesKey,
                 flowJson: JSON.stringify(oResult.compilerJson),
+                zipBase64: oResult.zipBase64,
+                fileName: oResult.fileName,
                 // Needed again at deploy time, when the credentials the
                 // prompt defined are created (the passwords stay on the server)
                 draftId: oDraftResult.draftId || null,
@@ -1084,9 +1080,73 @@ sap.ui.define([
                 pendingCredentials: oResult.pendingCredentials || []
             };
 
-            this.getView().getModel("view").setProperty("/generated", true);
+            // Server-side rearranged flow: { name, svg, snapshot, xml } (or null).
+            // It is handed to the viewer before the page is updated, so the
+            // element shows it as soon as it is put on the page.
+            IflowViewer.setCurrentPreview(oResult.preview || null);
+
+            const oViewModel = this.getView().getModel("view");
+            this._previewSeq = (this._previewSeq || 0) + 1;
+            oViewModel.setProperty("/previewHtml", this._previewMarkup(oResult.preview));
+            oViewModel.setProperty("/generated", true);
 
             const aPending = oResult.pendingCredentials || [];
+            let sText = "Integration flow generated. Review the diagram, then press Download .zip to save it.";
+            let sType = "Success";
+
+            if (oResult.layoutArranged === false) {
+                sText = `Integration flow generated, but its layout could not be rearranged: ${(oResult.layoutWarnings || []).join(" ")} The .zip still contains the flow.`;
+                sType = "Warning";
+            } else if (aPending.length) {
+                sText = `Integration flow generated. Download the .zip when you are ready. It references ${aPending.join(", ")}, which only exists on the tenant after you deploy from here.`;
+            }
+
+            oViewModel.setProperty("/generatedMessage", sText);
+            oViewModel.setProperty("/generatedMessageType", sType);
+            MessageToast.show("Integration flow generated.");
+        },
+
+        // Places the <cpi-iflow-viewer> element. A new data-preview id on every
+        // generation makes the core:HTML re-render the element, which then
+        // adopts the preview set by IflowViewer.setCurrentPreview.
+        _previewMarkup: function (oPreview) {
+            if (!oPreview || !oPreview.svg) {
+                return `<div class="flowPreviewEmpty">No diagram preview is available for this flow.</div>`;
+            }
+            return `<cpi-iflow-viewer data-preview="${this._previewSeq}"></cpi-iflow-viewer>`;
+        },
+
+        // The generated flow, only while the scenario is unchanged
+        _currentGenerated: function () {
+            const sPrompt = this.byId("scenarioInput").getValue().trim();
+
+            return this._oGenerated && this._oGenerated.prompt === sPrompt &&
+                this._oGenerated.imagesKey === this._imagesKey()
+                ? this._oGenerated
+                : null;
+        },
+
+        // Saves the generated, rearranged ZIP to the local computer on request
+        onDownload: function () {
+
+            const oGenerated = this._currentGenerated();
+
+            if (!oGenerated) {
+                MessageBox.warning("The scenario has changed since the flow was generated. Generate the flow again to download it.");
+                return;
+            }
+
+            const aBytes = Uint8Array.from(atob(oGenerated.zipBase64), c => c.charCodeAt(0));
+            const sObjectUrl = window.URL.createObjectURL(new Blob([aBytes], { type: "application/zip" }));
+            const oLink = document.createElement("a");
+            oLink.href = sObjectUrl;
+            oLink.download = oGenerated.fileName;
+            document.body.appendChild(oLink);
+            oLink.click();
+            oLink.remove();
+            window.URL.revokeObjectURL(sObjectUrl);
+
+            const aPending = oGenerated.pendingCredentials;
             MessageToast.show(
                 aPending.length
                     ? `ZIP downloaded. It references ${aPending.join(", ")}, which only exists on the tenant after you deploy from here.`
