@@ -234,6 +234,15 @@ GENERIC IFLOW JSON STRUCTURE
 }
 
 
+IFLOW NAME RULES
+
+The top-level "name" MUST follow SAP Cloud Integration artifact naming rules:
+- Must begin with a letter (A-Z, a-z) or underscore (_).
+- May contain only letters, digits, spaces, "_", ".", or "-".
+- Must NOT end with a period (".").
+- Never include "(", ")", "/", "&", ":", "," or other special characters.
+
+
 SENDER AND RECEIVER
 
 sender and receiver are top-level properties.
@@ -633,6 +642,7 @@ Before returning JSON, verify:
 - Every password appears only in securityMaterial[].password.
 - Every securityMaterial entry is referenced by a credentialName.
 - Environment values the user did not state are "".
+- The top-level "name" starts with a letter or "_", uses only letters, digits, spaces, "_", ".", "-", and does not end with ".".
 - The result can be consumed directly by fromJson().
 
 Return ONLY the complete compiler JSON.
