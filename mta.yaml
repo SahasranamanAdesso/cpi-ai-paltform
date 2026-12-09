@@ -8,8 +8,6 @@ modules:
   path: gen/srv
   requires:
   - name: cpi-ai-platform-auth
-  - name: cpi-ai-platform-db
-  - name: cpi-ai-platform-connectivity
   - name: cpi-ai-platform-destination
   provides:
   - name: srv-api
@@ -18,15 +16,9 @@ modules:
   parameters:
     buildpack: nodejs_buildpack
     instances: 1
+    memory: 512M
   build-parameters:
     builder: npm-ci
-- name: cpi-ai-platform-db-deployer
-  type: hdb
-  path: gen/db
-  requires:
-  - name: cpi-ai-platform-db
-  parameters:
-    buildpack: nodejs_buildpack
 - name: cpi-ai-platform-approuter
   type: approuter.nodejs
   path: cpi-ai-platform-approuter
@@ -39,9 +31,18 @@ modules:
       forwardAuthToken: false
       name: ui5
       url: https://ui5.sap.com
+  - name: srv-api
+    group: destinations
+    properties:
+      forwardAuthToken: true
+      name: srv-api
+      url: ~{srv-url}
+      timeout: 180000
   parameters:
     disk-quota: 256M
     memory: 256M
+  properties:
+    INCOMING_CONNECTION_TIMEOUT: 180000
 - name: cpi-ai-platform_ui_deployer
   type: com.sap.application.content
   path: .
@@ -80,16 +81,6 @@ resources:
     path: ./xs-security.json
     service: xsuaa
     service-plan: application
-- name: cpi-ai-platform-db
-  type: com.sap.xs.hdi-container
-  parameters:
-    service: hana
-    service-plan: hdi-shared
-- name: cpi-ai-platform-connectivity
-  type: org.cloudfoundry.managed-service
-  parameters:
-    service: connectivity
-    service-plan: lite
 - name: cpi-ai-platform-destination
   type: org.cloudfoundry.managed-service
   parameters:

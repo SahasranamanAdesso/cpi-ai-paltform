@@ -2,15 +2,13 @@
   "name": "cpi-ai-platform",
   "version": "1.0.0",
   "dependencies": {
-    "@cap-js/hana": "^2",
-    "@cpi-ai/compiler": "github:SahasranamanAdesso/cpi-ai-compiler#work",
-    "@david10ten/deployer": "github:SahasranamanAdesso/cpi-ai-deployer#work-branch",
+    "@cpi-ai/compiler": "git+https://github.com/SahasranamanAdesso/cpi-ai-compiler.git#3046188b268159f1dae1cbfdb89abb7545fe480e",
+    "@david10ten/deployer": "git+https://github.com/SahasranamanAdesso/cpi-ai-deployer.git#8ad11d594806ac7635de49326c9cfe37d0b743ee",
     "@sap/cds": "^9",
     "@sap/xssec": "^4",
     "@xmldom/xmldom": "^0.9.6",
     "adm-zip": "^0.5.16",
-    "axios": "^1.19.0",
-    "sap-integration-sdk": "github:SahasranamanAdesso/cpi-ai-compiler#work"
+    "axios": "^1.19.0"
   },
   "devDependencies": {
     "@cap-js/sqlite": "^2.4",
@@ -33,7 +31,6 @@
       "[production]": {
         "auth": "xsuaa"
       },
-      "connectivity": true,
       "destinations": true
     }
   },
