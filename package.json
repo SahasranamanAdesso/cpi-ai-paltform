@@ -2,7 +2,7 @@
   "name": "cpi-ai-platform",
   "version": "1.0.0",
   "dependencies": {
-    "@cpi-ai/compiler": "git+https://github.com/SahasranamanAdesso/cpi-ai-compiler.git#3046188b268159f1dae1cbfdb89abb7545fe480e",
+    "@cpi-ai/compiler": "github:SahasranamanAdesso/cpi-ai-compiler#work",
     "@david10ten/deployer": "git+https://github.com/SahasranamanAdesso/cpi-ai-deployer.git#8ad11d594806ac7635de49326c9cfe37d0b743ee",
     "@sap/cds": "^9",
     "@sap/xssec": "^4",
