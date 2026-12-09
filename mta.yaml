@@ -76,6 +76,8 @@ resources:
         credential-types:
         - binding-secret
         - x509
+        redirect-uris:
+        - https://*.${default-domain}/login/callback
       tenant-mode: dedicated
       xsappname: cpi-ai-platform-${org}-${space}
     path: ./xs-security.json
