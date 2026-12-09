@@ -132,10 +132,10 @@ See `.env.example`.
 |---|---|---|---|
 | `AI_HUB_API_KEY` | Yes (primary) | none | Key for the primary model |
 | `AI_HUB_URL` | No | `https://adesso-ai-hub.3asabc.de/v1` | Base URL of the primary model's API |
-| `AI_HUB_MODEL` | No | `gemma-4-26b-sovereign` | Primary model name |
-| `AI_HUB_SECONDARY_API_KEY` | No | none | Key for the fallback model. Empty disables fallback |
+| `AI_HUB_MODEL` | No | `qwen-3.6-35b-sovereign` | Primary sovereign model name |
+| `AI_HUB_SECONDARY_API_KEY` | No | none | Key for the fallback sovereign model. Empty disables fallback |
 | `AI_HUB_SECONDARY_URL` | No | `https://adesso-ai-hub.3asabc.de/v1` | Base URL of the fallback model |
-| `AI_HUB_SECONDARY_MODEL` | No | `claude-sonnet-4-6` | Fallback model name |
+| `AI_HUB_SECONDARY_MODEL` | No | `deepseek-v4-flash-sovereign` | Fallback sovereign model name |
 | `CPI_CLIENT_ID` | For CPI (no `it-rt` binding) | none | OAuth2 client ID of the service key |
 | `CPI_CLIENT_SECRET` | For CPI (no `it-rt` binding) | none | OAuth2 client secret. Secret: keep out of git |
 | `CPI_TOKEN_URL` | For CPI (no `it-rt` binding) | none | OAuth2 token endpoint |

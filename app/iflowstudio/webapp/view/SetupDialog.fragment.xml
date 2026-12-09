@@ -66,7 +66,7 @@
                             width="100%"
                             value="{setup>/primary/model}"
                             items="{path: 'setup>/models', templateShareable: false}"
-                            placeholder="Select or type a model name"
+                            placeholder="Select or type a sovereign model name"
                             change=".onSettingsChange"
                             enabled="{setup>/canSave}">
                             <core:Item key="{setup>}" text="{setup>}"/>
@@ -166,7 +166,7 @@
                             width="100%"
                             value="{setup>/secondary/model}"
                             items="{path: 'setup>/models', templateShareable: false}"
-                            placeholder="Select or type a model name"
+                            placeholder="Select or type a sovereign model name"
                             change=".onSettingsChange"
                             enabled="{setup>/canSave}">
                             <core:Item key="{setup>}" text="{setup>}"/>

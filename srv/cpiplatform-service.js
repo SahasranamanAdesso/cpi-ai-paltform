@@ -31,6 +31,16 @@ const {
   buildUserContent
 } = require("./image-validation");
 
+const {
+  AVAILABLE_MODELS,
+  SLOTS,
+  normalizeUrl,
+  readSlot,
+  getAiHubConfigs,
+  resolveSlotInput,
+  validateSlot
+} = require("./ai-hub-config");
+
 module.exports = cds.service.impl(function () {
 
   // ============================================================
@@ -633,51 +643,14 @@ Return ONLY the complete compiler JSON.
   // ============================================================
   // AI HUB CONFIGURATION
   //
-  // Two model slots: the primary model is always tried first,
-  // the secondary model (with its own API key) is used when the
-  // primary request fails.
+  // Two sovereign model slots: the primary model is always tried
+  // first, the secondary model (with its own API key) is used when
+  // the primary request fails.
   //
   // Locally the values are edited in the Settings dialog of
   // iFlow Studio and stored in .env (git-ignored).
   // On BTP they come from the app's environment variables.
   // ============================================================
-
-  const DEFAULT_AI_HUB_URL =
-    "https://adesso-ai-hub.3asabc.de/v1";
-
-  // Offered in the model dropdown. Any other name can be typed in.
-  const AVAILABLE_MODELS = [
-    "gemma-4-26b-sovereign",
-    "deepseek-v4-flash-sovereign",
-    "qwen-3.6-35b-sovereign",
-    "claude-sonnet-4-6",
-    "claude-sonnet-5",
-    "claude-opus-4-8",
-    "claude-haiku-4-5",
-    "gpt-5",
-    "gpt-5-mini",
-    "gpt-5.5",
-    "gpt-4.1",
-    "gpt-4o",
-    "gemini-2.5-pro",
-    "gemini-2.5-flash",
-    "gemini-3.5-flash",
-    "llama-3-3-70b",
-    "qwen3-235b"
-  ];
-
-  const SLOTS = {
-    primary: {
-      prefix: "AI_HUB",
-      label: "Primary",
-      defaultModel: "gemma-4-26b-sovereign"
-    },
-    secondary: {
-      prefix: "AI_HUB_SECONDARY",
-      label: "Secondary",
-      defaultModel: "claude-sonnet-4-6"
-    }
-  };
 
   const ENV_FILE =
     path.join(cds.root, ".env");
@@ -695,45 +668,6 @@ Return ONLY the complete compiler JSON.
     at: null,
     fallbackReason: null
   };
-
-  function normalizeUrl(url) {
-    return (url || "").trim().replace(/\/+$/, "");
-  }
-
-  function readSlot(slot) {
-
-    const { prefix, defaultModel } = SLOTS[slot];
-
-    return {
-      slot,
-      label: SLOTS[slot].label,
-      apiKey: process.env[`${prefix}_API_KEY`] || "",
-      url:
-        normalizeUrl(process.env[`${prefix}_URL`]) ||
-        DEFAULT_AI_HUB_URL,
-      model:
-        process.env[`${prefix}_MODEL`] ||
-        defaultModel
-    };
-  }
-
-  // Configured slots in the order they should be tried
-  function getAiHubConfigs() {
-
-    const configs =
-      ["primary", "secondary"]
-        .map(readSlot)
-        .filter((c) => c.apiKey);
-
-    if (!configs.length) {
-      throw new Error(
-        "AI Hub is not configured yet. Click the gear icon at " +
-        "the top right of iFlow Studio and enter an API key."
-      );
-    }
-
-    return configs;
-  }
 
   function maskKey(key) {
 
@@ -992,30 +926,6 @@ Return ONLY the complete compiler JSON.
         ? `Both AI models failed. ${failures.join(" ")}`
         : `AI request failed. ${failures[0]}`
     );
-  }
-
-  // Resolves one slot from the dialog. An empty key means
-  // "keep the key that is already configured".
-  function resolveSlotInput(slot, data = {}) {
-
-    const current = readSlot(slot);
-
-    return {
-      slot,
-      label: SLOTS[slot].label,
-      apiKey: (data.apiKey || "").trim() || current.apiKey,
-      url: normalizeUrl(data.url) || DEFAULT_AI_HUB_URL,
-      model: (data.model || "").trim() || SLOTS[slot].defaultModel
-    };
-  }
-
-  function validateSlot(config) {
-
-    if (!/^https?:\/\/\S+$/.test(config.url)) {
-      return `${config.label}: the URL must start with http:// or https://`;
-    }
-
-    return null;
   }
 
   // Sends a minimal chat request, which checks URL, key and
