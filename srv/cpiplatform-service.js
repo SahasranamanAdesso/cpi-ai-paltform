@@ -259,6 +259,13 @@ receiver
 
 or actual component IDs.
 
+SAP Cloud Integration rejects spaces in Sender and Receiver participant names:
+- On sender.config.system, receiver.config.system, and any HttpCall,
+  JdbcCall, or ProcessDirectCall config.system, NEVER include whitespace
+  (use underscores, e.g., "Order_Portal" instead of "Order Portal").
+- Always set config.system (without spaces) on HttpCall, JdbcCall, and
+  ProcessDirectCall so it does not fall back to a component name with spaces.
+
 
 CONNECTION RULES
 
@@ -643,6 +650,7 @@ Before returning JSON, verify:
 - Every securityMaterial entry is referenced by a credentialName.
 - Environment values the user did not state are "".
 - The top-level "name" starts with a letter or "_", uses only letters, digits, spaces, "_", ".", "-", and does not end with ".".
+- No whitespace appears in sender.config.system, receiver.config.system, or any HttpCall/JdbcCall/ProcessDirectCall config.system (and every such call sets config.system).
 - The result can be consumed directly by fromJson().
 
 Return ONLY the complete compiler JSON.
