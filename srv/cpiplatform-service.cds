@@ -89,7 +89,10 @@ service CPIService {
         artifactId   : String;
         artifactName : String;
         packageId    : String;
-        status       : String;   // RUNNING | STARTED | ERROR | TIMEOUT | FAILED
+        version      : String;
+        versionMode  : String;
+        pushOnly     : Boolean;
+        status       : String;   // RUNNING | SAVED | STARTED | ERROR | TIMEOUT | FAILED
         phase        : String;   // human readable progress
         attempt      : Integer;
         maxAttempts  : Integer;
@@ -106,13 +109,26 @@ service CPIService {
     //               they are created on the tenant just before the upload.
     // resolutions = JSON { "<credentialName>": "reuse" | "overwrite" } for
     //               names that already exist on the tenant.
+    // versionMode = active | auto | custom
+    // saveAsVersion = explicit version string when versionMode='custom'
+    // pushOnly    = when true, pushes/versions into CPI Design without runtime deploy
+    // artifactName = optional target flow/artifact name override
     action deployFlow(
-        prompt      : LargeString,
-        packageId   : String,
-        flowJson    : LargeString,
-        draftId     : String,
-        resolutions : String
+        prompt        : LargeString,
+        packageId     : String,
+        flowJson      : LargeString,
+        draftId       : String,
+        resolutions   : String,
+        versionMode   : String,
+        saveAsVersion : String,
+        pushOnly      : Boolean,
+        artifactName  : String
     ) returns Deployment;
+
+    function getTenantArtifactVersion(
+        flowName  : String,
+        packageId : String
+    ) returns String;
 
     action fixAndRedeploy(
         deploymentId : String
@@ -140,10 +156,15 @@ service CPIService {
 
     // Prompt -> AI draft + environment inputs to select (JSON string)
     // images = optional JSON list of { name, mediaType, data (base64) }
+    // currentFlowJson = optional existing compiler JSON to refine iteratively
     action draftFlow(
-        prompt : String,
-        images : LargeString
+        prompt          : String,
+        images          : LargeString,
+        currentFlowJson : LargeString
     ) returns String;
+
+    // Compiler component/adapter schemas for the interactive diagram editor
+    function getEditorCapabilities() returns String;
 
     // Real security material names from the CPI tenant (JSON string)
     function listSecurityMaterial(

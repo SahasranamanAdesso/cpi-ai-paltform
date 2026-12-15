@@ -23,6 +23,12 @@ const {
 
 const tenant = require("./cpi-tenant");
 const { CpiDeployer } = require("@david10ten/deployer");
+const {
+  nextSemanticVersion,
+  validateArtifactName,
+  normalizeVersionRequest,
+  fetchTenantArtifactVersion
+} = require("./cpi-versioning");
 const { readGeneratedZip } = require("./generated-zip");
 const { inspectFlowFile } = require("./lib/iflow-viewer");
 
@@ -40,6 +46,12 @@ const {
   resolveSlotInput,
   validateSlot
 } = require("./ai-hub-config");
+
+const {
+  buildNodeMap,
+  getEditorSchema,
+  buildRefinePrompt
+} = require("./flow-editor");
 
 module.exports = cds.service.impl(function () {
 
@@ -2113,6 +2125,11 @@ async function buildFlow(prompt) {
   // ============================================================
 
   this.on(
+    "getEditorCapabilities",
+    () => JSON.stringify(getEditorSchema(getCompilerCapabilities()))
+  );
+
+  this.on(
     "draftFlow",
     async (req) => {
 
@@ -2126,6 +2143,19 @@ async function buildFlow(prompt) {
         );
       }
 
+      let currentFlowJson = null;
+
+      if (req.data?.currentFlowJson) {
+        try {
+          currentFlowJson = JSON.parse(req.data.currentFlowJson);
+        } catch {
+          return req.error(400, "currentFlowJson must be a JSON string");
+        }
+        if (!currentFlowJson || typeof currentFlowJson !== "object") {
+          return req.error(400, "currentFlowJson must be a JSON object");
+        }
+      }
+
       let images;
 
       try {
@@ -2136,13 +2166,17 @@ async function buildFlow(prompt) {
 
       try {
 
+        const effectivePrompt = currentFlowJson
+          ? buildRefinePrompt(prompt, currentFlowJson)
+          : prompt;
+
         // The AI puts credentials the user typed into "securityMaterial".
         // Pull them out right away: from here on the browser only ever
         // sees a password-free summary.
         const { json: draft, material } =
           extractSecurityMaterial(
             normalizeResourceNames(
-              await generateCompilerJson(prompt, images)
+              await generateCompilerJson(effectivePrompt, images)
             )
           );
 
@@ -2414,6 +2448,13 @@ async function buildFlow(prompt) {
         const skipped =
           (layout?.iflows || []).filter(i => i.status === "skipped");
 
+        const nodeMap =
+          buildNodeMap(
+            flow,
+            completed,
+            view.preview?.xml || ""
+          );
+
         return JSON.stringify({
           flowName:
             completed.name ||
@@ -2422,6 +2463,7 @@ async function buildFlow(prompt) {
             zipName,
           compilerJson:
             completed,
+          nodeMap,
           // Created on deploy, not now: a downloaded ZIP references these
           // names but they do not exist on the tenant until then.
           pendingCredentials:
@@ -2570,6 +2612,9 @@ async function buildFlow(prompt) {
       artifactId: d.artifactId,
       artifactName: d.artifactName,
       packageId: d.packageId,
+      version: d.deployedVersion || d.requestedVersion || null,
+      versionMode: d.versionMode || "active",
+      pushOnly: Boolean(d.pushOnly),
       status: d.status,
       phase: d.phase,
       attempt: d.attempts.length,
@@ -2750,11 +2795,14 @@ Return ONLY JSON.
 
       attempt.aiJson = aiJson;
 
-      // First attempt fixes the artifact id; fix attempts must
-      // keep it so the same artifact is updated
+      // First attempt sets the artifact id (respecting explicit artifactName if passed);
+      // fix attempts keep it so the same artifact is updated
       if (!d.artifactId) {
-        d.artifactId = artifactIdFor(flow.name);
-        d.artifactName = flow.name;
+        const chosenName = d.requestedName || flow.name;
+        flow.name = chosenName;
+        aiJson.name = chosenName;
+        d.artifactId = artifactIdFor(chosenName);
+        d.artifactName = chosenName;
       } else if (artifactIdFor(flow.name) !== d.artifactId) {
         flow.name = d.artifactName;
         aiJson.name = d.artifactName;
@@ -2776,6 +2824,23 @@ Return ONLY JSON.
       // Fails fast with a clear message when credentials are missing
       deployer.getCredentials();
 
+      let targetVersion = "active";
+      if (d.versionMode === "auto") {
+        updateDeployment(d, {
+          phase: `Checking existing version of "${d.artifactId}" in "${d.packageId}"...`
+        });
+        const info = await fetchTenantArtifactVersion(deployer, {
+          packageId: d.packageId,
+          artifactId: d.artifactId
+        });
+        targetVersion = info.nextAutoVersion || "1.0.0";
+        if (d.savedVersion && d.savedVersion === targetVersion) {
+          targetVersion = nextSemanticVersion(targetVersion);
+        }
+      } else if (d.versionMode === "custom" && d.requestedVersion) {
+        targetVersion = d.requestedVersion;
+      }
+
       updateDeployment(d, {
         phase: `Uploading "${d.artifactId}" to package "${d.packageId}"...`
       });
@@ -2787,9 +2852,37 @@ Return ONLY JSON.
         zipBase64: zipBuffer.toString("base64")
       });
 
-      updateDeployment(d, { phase: "Deploying on the CPI tenant..." });
+      if (targetVersion && targetVersion !== "active") {
+        updateDeployment(d, {
+          phase: `Saving version "${targetVersion}" on the CPI tenant...`
+        });
+        await deployer.saveArtifactAsVersion(d.artifactId, targetVersion);
+        d.savedVersion = targetVersion;
+        d.deployedVersion = targetVersion;
+      } else {
+        d.deployedVersion = "active";
+      }
 
-      await deployer.deployArtifact(d.artifactId);
+      if (d.pushOnly) {
+        attempt.status = "SAVED";
+        updateDeployment(d, {
+          status: "SAVED",
+          phase: d.deployedVersion && d.deployedVersion !== "active"
+            ? `Pushed "${d.artifactId}" to CPI Design and saved as version ${d.deployedVersion} (not deployed to runtime).`
+            : `Pushed "${d.artifactId}" to CPI Design as Active draft (not deployed to runtime).`
+        });
+        return;
+      }
+
+      if (targetVersion && targetVersion !== "active") {
+        updateDeployment(d, {
+          phase: `Deploying version "${targetVersion}" on the CPI tenant...`
+        });
+        await deployer.deployArtifact(d.artifactId, targetVersion);
+      } else {
+        updateDeployment(d, { phase: "Deploying active draft on the CPI tenant..." });
+        await deployer.deployArtifact(d.artifactId);
+      }
 
       updateDeployment(d, {
         phase: "Waiting for the runtime status (this can take a minute)..."
@@ -2805,7 +2898,9 @@ Return ONLY JSON.
         attempt.status = "STARTED";
         updateDeployment(d, {
           status: "STARTED",
-          phase: "Deployed and started successfully."
+          phase: d.deployedVersion && d.deployedVersion !== "active"
+            ? `Version ${d.deployedVersion} deployed and started successfully.`
+            : "Deployed and started successfully."
         });
         return;
       }
@@ -2900,6 +2995,28 @@ Return ONLY JSON.
         return req.error(400, "resolutions must be a JSON string");
       }
 
+      let requestedName = null;
+      if (req.data?.artifactName) {
+        try {
+          requestedName = validateArtifactName(req.data.artifactName);
+        } catch (err) {
+          return req.error(400, err.message);
+        }
+        if (flowJson) {
+          flowJson = Object.assign({}, flowJson, { name: requestedName });
+        }
+      }
+
+      let versionSpec;
+      try {
+        versionSpec = normalizeVersionRequest({
+          versionMode: req.data?.versionMode,
+          saveAsVersion: req.data?.saveAsVersion
+        });
+      } catch (err) {
+        return req.error(400, err.message);
+      }
+
       const pendingMaterial =
         takeSecrets(req.data?.draftId) || [];
 
@@ -2924,6 +3041,12 @@ Return ONLY JSON.
           (req.data.packageId || "").trim() ||
           process.env.CPI_PACKAGE_ID ||
           DEFAULT_PACKAGE_ID,
+        pushOnly: Boolean(req.data?.pushOnly),
+        requestedName,
+        versionMode: versionSpec.mode,
+        requestedVersion: versionSpec.saveAsVersion,
+        deployedVersion: null,
+        savedVersion: null,
         artifactId: null,
         artifactName: null,
         attempts: [],
@@ -2937,6 +3060,27 @@ Return ONLY JSON.
       runDeployment(d, prompt, flowJson);
 
       return publicDeployment(d);
+    }
+  );
+
+  this.on(
+    "getTenantArtifactVersion",
+    async (req) => {
+      const flowName = (req.data?.flowName || "").trim();
+      if (!flowName) {
+        return JSON.stringify({ configured: tenant.isTenantConfigured(), exists: false, version: null, nextAutoVersion: "1.0.0" });
+      }
+      const artifactId = artifactIdFor(flowName);
+      const packageId = (req.data?.packageId || "").trim() || process.env.CPI_PACKAGE_ID || DEFAULT_PACKAGE_ID;
+      if (!tenant.isTenantConfigured()) {
+        return JSON.stringify({ configured: false, artifactId, packageId, exists: false, version: null, nextAutoVersion: "1.0.0" });
+      }
+      try {
+        const info = await fetchTenantArtifactVersion(getDeployer(), { packageId, artifactId });
+        return JSON.stringify({ configured: true, artifactId, packageId, ...info });
+      } catch (err) {
+        return req.error(502, describeCpiError(err));
+      }
     }
   );
 

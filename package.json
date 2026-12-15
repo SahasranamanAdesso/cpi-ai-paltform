@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "dependencies": {
     "@cpi-ai/compiler": "github:SahasranamanAdesso/cpi-ai-compiler#work",
-    "@david10ten/deployer": "git+https://github.com/SahasranamanAdesso/cpi-ai-deployer.git#8ad11d594806ac7635de49326c9cfe37d0b743ee",
+    "@david10ten/deployer": "github:SahasranamanAdesso/cpi-ai-deployer#work-branch",
     "@sap/cds": "^9",
     "@sap/xssec": "^4",
     "@xmldom/xmldom": "^0.9.6",
@@ -19,7 +19,7 @@
   },
   "scripts": {
     "start": "cds-serve",
-    "test": "node --check srv/cpiplatform-service.js && node test-compiler.js && node --test --test-concurrency=1 test/ai-hub-config.test.js test/security-material.test.js test/image-validation.test.js test/generated-zip.test.js test/iflow-viewer.test.js",
+    "test": "node --check srv/cpiplatform-service.js && node --check srv/flow-editor.js && node --check srv/cpi-versioning.js && node --check app/iflowstudio/webapp/controller/Main.controller.js && node --check app/iflowstudio/webapp/lib/iflow-viewer.js && node test-compiler.js && node --test --test-concurrency=1 test/ai-hub-config.test.js test/security-material.test.js test/image-validation.test.js test/generated-zip.test.js test/iflow-viewer.test.js test/flow-editor.test.js test/cpi-versioning.test.js",
     "watch-iflowstudio": "cds watch --open iflowstudio/index.html?sap-ui-xx-viewCache=false --livereload false",
     "undeploy": "cf undeploy cpi-ai-platform --delete-services --delete-service-keys --delete-service-brokers",
     "build": "rimraf resources mta_archives && mbt build --mtar archive",

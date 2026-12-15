@@ -49,9 +49,17 @@ sap.ui.define([], function () {
             this.shadowRoot.innerHTML = `
                 <style>
                     :host { display: block; font-family: "72", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #0f172a; }
+                    :host([studio="true"]) { height: 100%; }
                     * { box-sizing: border-box; }
                     [hidden] { display: none !important; }
                     .shell { border: 1px solid #e2e8f0; border-radius: 10px; background: #ffffff; overflow: hidden; }
+                    :host([studio="true"]) .shell { border: none; border-radius: 0; background: transparent; height: 100%; display: flex; flex-direction: column; }
+                    :host([studio="true"]) .bar,
+                    :host([studio="true"]) .details,
+                    :host([studio="true"]) .meta { display: none !important; }
+                    :host([studio="true"]) .body { flex: 1 1 auto; min-height: 0; background: transparent; display: flex; flex-direction: column; }
+                    :host([studio="true"]) .viewport { flex: 1 1 auto; height: 100%; min-height: 460px; padding: 28px 28px 150px; background: transparent; }
+                    :host([studio="true"]) .viewport.withDetails { padding-right: 28px; }
                     .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; padding: 0 14px; min-height: 46px; background: #f8fafc; border-bottom: 1px solid #e2e8f0; }
                     .tabs { display: flex; gap: 4px; align-items: stretch; height: 46px; }
                     .tabBtn {
@@ -130,6 +138,7 @@ sap.ui.define([], function () {
                     svg g.selected > rect, svg g.selected > polygon, svg g.selected > circle, svg g.selected > path {
                         stroke: #2563eb !important;
                         stroke-width: 2.75 !important;
+                        filter: drop-shadow(0 0 6px rgba(37, 99, 235, 0.35));
                     }
                     .details {
                         position: absolute;
@@ -271,6 +280,13 @@ sap.ui.define([], function () {
             this._render();
         }
 
+        setSelectedId(bpmnId) {
+            this._selectedId = bpmnId || null;
+            if (this._preview) {
+                this._select(this._selectedId, { silent: true });
+            }
+        }
+
         _syncDetailsVisibility() {
             const root = this.shadowRoot;
             const panel = root.getElementById("details");
@@ -282,6 +298,22 @@ sap.ui.define([], function () {
             btn.classList.toggle("active", this._detailsOpen);
         }
 
+        zoomIn() {
+            this._setZoom(this._zoom * 1.2);
+        }
+
+        zoomOut() {
+            this._setZoom(this._zoom / 1.2);
+        }
+
+        resetZoom() {
+            this._setZoom(1);
+        }
+
+        getZoomPercent() {
+            return Math.round(this._zoom * 100);
+        }
+
         _setZoom(value) {
             this._zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, value));
             this._applyZoom();
@@ -289,14 +321,21 @@ sap.ui.define([], function () {
 
         _applyZoom() {
             const root = this.shadowRoot;
-            root.getElementById("zLbl").textContent = `${Math.round(this._zoom * 100)}%`;
+            const zoomPercent = Math.round(this._zoom * 100);
+            root.getElementById("zLbl").textContent = `${zoomPercent}%`;
             const svg = root.getElementById("viewport").querySelector("svg");
-            if (!svg) return;
-            const vb = svg.viewBox && svg.viewBox.baseVal;
-            if (vb && vb.width && vb.height) {
-                svg.setAttribute("width", String(Math.round(vb.width * this._zoom)));
-                svg.setAttribute("height", String(Math.round(vb.height * this._zoom)));
+            if (svg) {
+                const vb = svg.viewBox && svg.viewBox.baseVal;
+                if (vb && vb.width && vb.height) {
+                    svg.setAttribute("width", String(Math.round(vb.width * this._zoom)));
+                    svg.setAttribute("height", String(Math.round(vb.height * this._zoom)));
+                }
             }
+            this.dispatchEvent(new CustomEvent("zoom-change", {
+                bubbles: true,
+                composed: true,
+                detail: { zoomPercent }
+            }));
         }
 
         _onPointerDown(e) {
@@ -340,7 +379,7 @@ sap.ui.define([], function () {
             this._select(id);
         }
 
-        _select(bpmnId) {
+        _select(bpmnId, { silent = false } = {}) {
             this._selectedId = bpmnId;
             const root = this.shadowRoot;
             root.querySelectorAll("#viewport g.selected").forEach(g => g.classList.remove("selected"));
@@ -352,6 +391,16 @@ sap.ui.define([], function () {
             }
             this._syncDetailsVisibility();
             this._renderDetails();
+            if (!silent) {
+                this.dispatchEvent(new CustomEvent("node-select", {
+                    bubbles: true,
+                    composed: true,
+                    detail: {
+                        bpmnId: bpmnId || null,
+                        item: this._findItem(bpmnId)
+                    }
+                }));
+            }
         }
 
         _renderDetails() {
@@ -411,6 +460,21 @@ sap.ui.define([], function () {
                 list.append(dt, dd);
             }
             panel.appendChild(list);
+
+            const editBtn = document.createElement("button");
+            editBtn.type = "button";
+            editBtn.className = "toggleDetailsBtn";
+            editBtn.style.marginTop = "10px";
+            editBtn.style.width = "100%";
+            editBtn.textContent = "Edit in Inspector";
+            editBtn.addEventListener("click", () => {
+                this.dispatchEvent(new CustomEvent("node-edit", {
+                    bubbles: true,
+                    composed: true,
+                    detail: { bpmnId: item.bpmnId, item }
+                }));
+            });
+            panel.appendChild(editBtn);
         }
 
         _findItem(bpmnId) {
@@ -469,6 +533,18 @@ sap.ui.define([], function () {
         setCurrentPreview(preview) {
             currentPreview = preview && preview.svg ? preview : null;
             document.querySelectorAll("cpi-iflow-viewer").forEach(el => el.setPreview(currentPreview));
+        },
+        setSelectedNode(bpmnId) {
+            document.querySelectorAll("cpi-iflow-viewer").forEach(el => el.setSelectedId(bpmnId));
+        },
+        zoomIn() {
+            document.querySelectorAll("cpi-iflow-viewer").forEach(el => el.zoomIn());
+        },
+        zoomOut() {
+            document.querySelectorAll("cpi-iflow-viewer").forEach(el => el.zoomOut());
+        },
+        resetZoom() {
+            document.querySelectorAll("cpi-iflow-viewer").forEach(el => el.resetZoom());
         }
     };
 });
