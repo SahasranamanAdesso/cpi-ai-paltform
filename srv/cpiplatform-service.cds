@@ -122,7 +122,8 @@ service CPIService {
         versionMode   : String,
         saveAsVersion : String,
         pushOnly      : Boolean,
-        artifactName  : String
+        artifactName  : String,
+        rawZipBase64  : LargeString
     ) returns Deployment;
 
     function getTenantArtifactVersion(
@@ -157,10 +158,13 @@ service CPIService {
     // Prompt -> AI draft + environment inputs to select (JSON string)
     // images = optional JSON list of { name, mediaType, data (base64) }
     // currentFlowJson = optional existing compiler JSON to refine iteratively
+    // currentIflwXml  = optional BPMN XML on screen when refining a read-only imported flow
     action draftFlow(
         prompt          : String,
         images          : LargeString,
-        currentFlowJson : LargeString
+        currentFlowJson : LargeString,
+        currentIflwXml  : LargeString,
+        currentFlowName : String
     ) returns String;
 
     // Compiler component/adapter schemas for the interactive diagram editor
@@ -185,6 +189,24 @@ service CPIService {
     action inspectFlow(
         fileName : String,
         content  : LargeString
+    ) returns String;
+
+    // Import & Reverse-Parse existing iFlows (local ZIP/.iflw or pulled from CPI)
+    function listPackageArtifacts(
+        packageId : String
+    ) returns String;
+
+    action importFlowFromZip(
+        fileName      : String,
+        contentBase64 : LargeString,
+        autoArrange   : Boolean
+    ) returns String;
+
+    action importFlowFromCpi(
+        packageId   : String,
+        artifactId  : String,
+        version     : String,
+        autoArrange : Boolean
     ) returns String;
 
     function downloadFlow(

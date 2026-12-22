@@ -19,7 +19,7 @@
   },
   "scripts": {
     "start": "cds-serve",
-    "test": "node --check srv/cpiplatform-service.js && node --check srv/flow-editor.js && node --check srv/cpi-versioning.js && node --check app/iflowstudio/webapp/controller/Main.controller.js && node --check app/iflowstudio/webapp/lib/iflow-viewer.js && node test-compiler.js && node --test --test-concurrency=1 test/ai-hub-config.test.js test/security-material.test.js test/image-validation.test.js test/generated-zip.test.js test/iflow-viewer.test.js test/flow-editor.test.js test/cpi-versioning.test.js",
+    "test": "node --check srv/cpiplatform-service.js && node --check srv/flow-editor.js && node --check srv/cpi-versioning.js && node --check srv/iflow-importer.js && node --check app/iflowstudio/webapp/controller/Main.controller.js && node --check app/iflowstudio/webapp/lib/iflow-viewer.js && node test-compiler.js && node --test --test-concurrency=1 test/ai-hub-config.test.js test/security-material.test.js test/image-validation.test.js test/generated-zip.test.js test/iflow-viewer.test.js test/flow-editor.test.js test/cpi-versioning.test.js test/iflow-importer.test.js",
     "watch-iflowstudio": "cds watch --open iflowstudio/index.html?sap-ui-xx-viewCache=false --livereload false",
     "undeploy": "cf undeploy cpi-ai-platform --delete-services --delete-service-keys --delete-service-brokers",
     "build": "rimraf resources mta_archives && mbt build --mtar archive",

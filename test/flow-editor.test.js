@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { fromJson, compileToZip, getCapabilities } = require("@cpi-ai/compiler");
-const { buildNodeMap, getEditorSchema, buildRefinePrompt } = require("../srv/flow-editor");
+const { buildNodeMap, getEditorSchema, buildRefinePrompt, buildRefineXmlPrompt } = require("../srv/flow-editor");
 const { readGeneratedZip } = require("../srv/generated-zip");
 
 function makeSampleFlowJson() {
@@ -180,4 +180,18 @@ test("manual edit and step insertion recompile into a valid updated ZIP and node
   const addedEntry = Object.values(nodeMap).find((e) => e.id === "GroovyScript_2");
   assert.equal(addedEntry?.target, "component");
   assert.equal(addedEntry?.type, "GroovyScript");
+});
+
+test("buildRefineXmlPrompt strips diagram layout noise and anchors refinement on the loaded .iflw XML", () => {
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<bpmn2:definitions id="Definitions_1">
+  <bpmn2:process id="Process_1"><bpmn2:callActivity id="XmlMod_1" name="Remove Header"/></bpmn2:process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_1"><bpmndi:BPMNPlane id="BPMNPlane_1"/></bpmndi:BPMNDiagram>
+</bpmn2:definitions>`;
+
+  const refined = buildRefineXmlPrompt("Add a Groovy logging step after Remove Header", xml, "Common_Flow_IDOC");
+  assert.ok(refined.includes("CURRENT FLOW NAME: Common_Flow_IDOC"));
+  assert.ok(refined.includes("XmlMod_1"));
+  assert.ok(refined.includes("Add a Groovy logging step after Remove Header"));
+  assert.ok(!refined.includes("BPMNDiagram_1"), "diagram layout block should be stripped from prompt");
 });

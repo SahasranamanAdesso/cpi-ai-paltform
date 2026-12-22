@@ -217,8 +217,54 @@ REFINEMENT RULES:
 `;
 }
 
+/**
+ * Builds an instruction prompt for modifying an imported SAP CPI .iflw BPMN
+ * XML flow when no prior compiler JSON exists (for example, non-compiler
+ * SAP elements), preserving its flow name, adapters, endpoints, and logic.
+ */
+function buildRefineXmlPrompt(prompt, currentIflwXml, flowName = "") {
+  const withoutDiagram = String(currentIflwXml || "")
+    .replace(/<bpmndi:BPMNDiagram[\s\S]*?<\/bpmndi:BPMNDiagram>/gi, "")
+    .trim();
+  const maxXmlChars = 60000;
+  const trimmedXml =
+    withoutDiagram.length > maxXmlChars
+      ? `${withoutDiagram.slice(0, maxXmlChars)}\n<!-- truncated -->`
+      : withoutDiagram;
+
+  return `
+Update the existing SAP Cloud Integration (CPI) iFlow BPMN XML shown below
+according to the user's change request, and output the complete resulting
+compiler JSON.
+
+CURRENT FLOW NAME: ${flowName || "ImportedFlow"}
+
+CURRENT SAP CPI .iflw BPMN XML (currently loaded on screen):
+${trimmedXml}
+
+USER CHANGE REQUEST:
+${prompt}
+
+REFINEMENT RULES:
+1. Apply the change request directly onto the integration flow above — do NOT
+   invent an unrelated new scenario.
+2. Preserve the existing flow name ("${flowName || "from XML"}") unless the
+   user explicitly asks to rename it.
+3. Preserve all existing sender/receiver adapters, URL paths, target URLs,
+   credentialName values, HTTP methods, headers/properties, Groovy/XSLT/mapping
+   steps, routers, connections, and externalized parameters from the XML that
+   are unrelated to the change request.
+4. If the XML contains any SAP CPI step outside the compiler's supported
+   component list, represent or preserve its intent cleanly using the closest
+   supported component (e.g., ContentModifier, GroovyScript, or XsltMapping).
+5. Do not invent unsupported component types, adapter types, or properties.
+6. Return the COMPLETE updated compiler JSON only (no Markdown, no code fences).
+`;
+}
+
 module.exports = {
   buildNodeMap,
   getEditorSchema,
-  buildRefinePrompt
+  buildRefinePrompt,
+  buildRefineXmlPrompt
 };

@@ -29,6 +29,11 @@ const {
   normalizeVersionRequest,
   fetchTenantArtifactVersion
 } = require("./cpi-versioning");
+const {
+  importIflowArchive,
+  listPackageArtifacts,
+  pullArtifactFromCpi
+} = require("./iflow-importer");
 const { readGeneratedZip } = require("./generated-zip");
 const { inspectFlowFile } = require("./lib/iflow-viewer");
 
@@ -50,7 +55,8 @@ const {
 const {
   buildNodeMap,
   getEditorSchema,
-  buildRefinePrompt
+  buildRefinePrompt,
+  buildRefineXmlPrompt
 } = require("./flow-editor");
 
 module.exports = cds.service.impl(function () {
@@ -2156,6 +2162,16 @@ async function buildFlow(prompt) {
         }
       }
 
+      const currentIflwXml =
+        typeof req.data?.currentIflwXml === "string" && req.data.currentIflwXml.trim()
+          ? req.data.currentIflwXml
+          : null;
+
+      const currentFlowName =
+        typeof req.data?.currentFlowName === "string"
+          ? req.data.currentFlowName.trim()
+          : "";
+
       let images;
 
       try {
@@ -2168,7 +2184,9 @@ async function buildFlow(prompt) {
 
         const effectivePrompt = currentFlowJson
           ? buildRefinePrompt(prompt, currentFlowJson)
-          : prompt;
+          : currentIflwXml
+            ? buildRefineXmlPrompt(prompt, currentIflwXml, currentFlowName)
+            : prompt;
 
         // The AI puts credentials the user typed into "securityMaterial".
         // Pull them out right away: from here on the browser only ever
@@ -2771,52 +2789,61 @@ Return ONLY JSON.
         errorDetail: null
       });
 
-      // A flow the user already generated/approved is deployed as is;
-      // only fix attempts and prompt-only requests go through the AI.
-      const { aiJson, flow, material } =
-        prebuiltJson
-          ? compilePrebuilt(prebuiltJson)
-          : await buildFlow(prompt);
-
-      // A prompt-only build found credentials in the prompt: they are
-      // owed to the tenant like the ones from draftFlow
-      if (material && material.length > 0) {
-        d.pendingMaterial = [
-          ...(d.pendingMaterial || []).filter(
-            x => !material.some(m => m.name === x.name)
-          ),
-          ...material
-        ];
-        d.knownPasswords = [
-          ...(d.knownPasswords || []),
-          ...material.map(m => m.password)
-        ];
-      }
-
-      attempt.aiJson = aiJson;
-
-      // First attempt sets the artifact id (respecting explicit artifactName if passed);
-      // fix attempts keep it so the same artifact is updated
-      if (!d.artifactId) {
-        const chosenName = d.requestedName || flow.name;
-        flow.name = chosenName;
-        aiJson.name = chosenName;
+      let zipBase64ForUpload;
+      if (d.rawZipBase64 && !prebuiltJson) {
+        const chosenName = d.requestedName || d.prompt || "Imported_Flow";
         d.artifactId = artifactIdFor(chosenName);
         d.artifactName = chosenName;
-      } else if (artifactIdFor(flow.name) !== d.artifactId) {
-        flow.name = d.artifactName;
-        aiJson.name = d.artifactName;
+        zipBase64ForUpload = d.rawZipBase64;
+      } else {
+        // A flow the user already generated/approved is deployed as is;
+        // only fix attempts and prompt-only requests go through the AI.
+        const { aiJson, flow, material } =
+          prebuiltJson
+            ? compilePrebuilt(prebuiltJson)
+            : await buildFlow(prompt);
+
+        // A prompt-only build found credentials in the prompt: they are
+        // owed to the tenant like the ones from draftFlow
+        if (material && material.length > 0) {
+          d.pendingMaterial = [
+            ...(d.pendingMaterial || []).filter(
+              x => !material.some(m => m.name === x.name)
+            ),
+            ...material
+          ];
+          d.knownPasswords = [
+            ...(d.knownPasswords || []),
+            ...material.map(m => m.password)
+          ];
+        }
+
+        attempt.aiJson = aiJson;
+
+        // First attempt sets the artifact id (respecting explicit artifactName if passed);
+        // fix attempts keep it so the same artifact is updated
+        if (!d.artifactId) {
+          const chosenName = d.requestedName || flow.name;
+          flow.name = chosenName;
+          aiJson.name = chosenName;
+          d.artifactId = artifactIdFor(chosenName);
+          d.artifactName = chosenName;
+        } else if (artifactIdFor(flow.name) !== d.artifactId) {
+          flow.name = d.artifactName;
+          aiJson.name = d.artifactName;
+        }
+
+        // Credentials the prompt asked for are created BEFORE the flow is
+        // uploaded, so the flow never references one that is missing.
+        await createPendingSecurityMaterial(d);
+
+        updateDeployment(d, { phase: "Compiling the iFlow ZIP..." });
+
+        // Deployed in the same rearranged layout the user downloads
+        const zipBuffer =
+          toBuffer(await compileToZip(flow));
+        zipBase64ForUpload = zipBuffer.toString("base64");
       }
-
-      // Credentials the prompt asked for are created BEFORE the flow is
-      // uploaded, so the flow never references one that is missing.
-      await createPendingSecurityMaterial(d);
-
-      updateDeployment(d, { phase: "Compiling the iFlow ZIP..." });
-
-      // Deployed in the same rearranged layout the user downloads
-      const zipBuffer =
-        toBuffer(await compileToZip(flow));
 
       const deployer =
         getDeployer();
@@ -2849,7 +2876,7 @@ Return ONLY JSON.
         id: d.artifactId,
         name: d.artifactName,
         packageId: d.packageId,
-        zipBase64: zipBuffer.toString("base64")
+        zipBase64: zipBase64ForUpload
       });
 
       if (targetVersion && targetVersion !== "active") {
@@ -2981,8 +3008,12 @@ Return ONLY JSON.
         }
       }
 
-      if (!prompt && !flowJson) {
-        return req.error(400, "Prompt is required");
+      const rawZipBase64 = typeof req.data?.rawZipBase64 === "string" && req.data.rawZipBase64.trim()
+        ? req.data.rawZipBase64.trim()
+        : null;
+
+      if (!prompt && !flowJson && !rawZipBase64) {
+        return req.error(400, "Prompt, flowJson, or rawZipBase64 is required");
       }
 
       // Credentials the prompt defined, kept server-side only
@@ -3042,6 +3073,7 @@ Return ONLY JSON.
           process.env.CPI_PACKAGE_ID ||
           DEFAULT_PACKAGE_ID,
         pushOnly: Boolean(req.data?.pushOnly),
+        rawZipBase64,
         requestedName,
         versionMode: versionSpec.mode,
         requestedVersion: versionSpec.saveAsVersion,
@@ -3080,6 +3112,68 @@ Return ONLY JSON.
         return JSON.stringify({ configured: true, artifactId, packageId, ...info });
       } catch (err) {
         return req.error(502, describeCpiError(err));
+      }
+    }
+  );
+
+  this.on(
+    "listPackageArtifacts",
+    async (req) => {
+      const packageId = (req.data?.packageId || "").trim() || process.env.CPI_PACKAGE_ID || DEFAULT_PACKAGE_ID;
+      if (!tenant.isTenantConfigured()) {
+        return req.error(400, "The CPI tenant API is not configured yet.");
+      }
+      try {
+        const artifacts = await listPackageArtifacts(getDeployer(), packageId);
+        return JSON.stringify({ packageId, artifacts });
+      } catch (err) {
+        return req.error(502, describeCpiError(err));
+      }
+    }
+  );
+
+  this.on(
+    "importFlowFromZip",
+    async (req) => {
+      const fileName = String(req.data?.fileName || "ImportedFlow.zip");
+      const contentBase64 = String(req.data?.contentBase64 || "");
+      const autoArrange = req.data?.autoArrange !== false;
+      if (!contentBase64) {
+        return req.error(400, "contentBase64 is required.");
+      }
+      try {
+        const buffer = Buffer.from(contentBase64, "base64");
+        const result = await importIflowArchive(buffer, { fileName, autoArrange });
+        return JSON.stringify(result);
+      } catch (err) {
+        return req.error(400, err.message);
+      }
+    }
+  );
+
+  this.on(
+    "importFlowFromCpi",
+    async (req) => {
+      const packageId = (req.data?.packageId || "").trim() || process.env.CPI_PACKAGE_ID || DEFAULT_PACKAGE_ID;
+      const artifactId = (req.data?.artifactId || "").trim();
+      const version = (req.data?.version || "").trim() || "active";
+      const autoArrange = req.data?.autoArrange !== false;
+      if (!artifactId) {
+        return req.error(400, "artifactId is required.");
+      }
+      if (!tenant.isTenantConfigured()) {
+        return req.error(400, "The CPI tenant API is not configured yet.");
+      }
+      try {
+        const deployer = getDeployer();
+        const zipBuffer = await pullArtifactFromCpi(deployer, { artifactId, version });
+        const result = await importIflowArchive(zipBuffer, {
+          fileName: `${artifactId}.zip`,
+          autoArrange
+        });
+        return JSON.stringify({ ...result, packageId, pulledArtifactId: artifactId, pulledVersion: version });
+      } catch (err) {
+        return req.error(502, err.response ? describeCpiError(err) : err.message);
       }
     }
   );

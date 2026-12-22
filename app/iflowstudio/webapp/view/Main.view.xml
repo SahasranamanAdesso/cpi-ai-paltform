@@ -161,21 +161,24 @@
                                         class="canvasFlowTitle"/>
                                     <ObjectStatus
                                         visible="{view>/generated}"
-                                        text="{= ${view>/dirty} ? 'Edited manually' : 'Generated' }"
-                                        state="{= ${view>/dirty} ? 'Information' : 'Success' }"
-                                        icon="{= ${view>/dirty} ? 'sap-icon://edit' : 'sap-icon://status-positive' }"
+                                        text="{= ${view>/readonlyImport} ? 'Imported (View / Push)' : (${view>/dirty} ? 'Edited manually' : 'Generated') }"
+                                        state="{= ${view>/readonlyImport} ? 'Warning' : (${view>/dirty} ? 'Information' : 'Success') }"
+                                        icon="{= ${view>/readonlyImport} ? 'sap-icon://inspect' : (${view>/dirty} ? 'sap-icon://edit' : 'sap-icon://status-positive') }"
                                         class="statusPill"/>
                                 </HBox>
 
-                                <HBox
-                                    alignItems="Center"
-                                    wrap="Wrap"
-                                    visible="{view>/generated}"
-                                    class="workspaceEditActions">
+                                <HBox alignItems="Center" wrap="Wrap" class="workspaceEditActions">
+                                    <Button
+                                        text="Import"
+                                        icon="sap-icon://folder-full"
+                                        press=".onOpenImportDialog"
+                                        tooltip="Upload a .zip/.iflw file or pull an existing flow from CPI"
+                                        class="compactOutlineBtn"/>
                                     <Button
                                         text="Undo"
                                         icon="sap-icon://undo"
                                         press=".onUndoEdit"
+                                        visible="{view>/generated}"
                                         enabled="{view>/canUndo}"
                                         tooltip="Revert last manual edit or AI update"
                                         class="compactOutlineBtn"/>
@@ -183,12 +186,16 @@
                                         text="Flow &amp; Resources"
                                         icon="sap-icon://edit"
                                         press=".onSelectFlowRoot"
+                                        visible="{view>/generated}"
+                                        enabled="{= !${view>/readonlyImport} }"
                                         tooltip="Edit flow name, start/end events, scripts, and externalized parameters"
                                         class="compactOutlineBtn"/>
                                     <Button
                                         text="Add Step"
                                         icon="sap-icon://add"
                                         press=".onOpenAddStepDialog"
+                                        visible="{view>/generated}"
+                                        enabled="{= !${view>/readonlyImport} }"
                                         tooltip="Insert a new step into the integration flow"
                                         class="compactOutlineBtn"/>
                                 </HBox>
@@ -220,8 +227,13 @@
                                 </HBox>
                                 <Title text="Integration Flow Workspace" level="H3" class="emptyStateTitle"/>
                                 <Text
-                                    text="Describe your integration scenario below or attach an architecture diagram to generate an editable SAP CPI flow."
+                                    text="Describe your integration scenario below, attach a diagram, or import an existing SAP CPI flow to view, edit, beautify, or deploy."
                                     class="emptyStateDesc"/>
+                                <Button
+                                    text="Import .zip or Pull from CPI"
+                                    icon="sap-icon://folder-full"
+                                    press=".onOpenImportDialog"
+                                    class="compactOutlineBtn sapUiSmallMarginTop"/>
                             </VBox>
 
                             <!-- Live Interactive BPMN Canvas -->
@@ -317,7 +329,7 @@
 
                                         <HBox alignItems="Center" class="dockRightControls">
                                             <SegmentedButton
-                                                visible="{view>/generated}"
+                                                visible="{= ${view>/generated} }"
                                                 selectedKey="{view>/promptMode}"
                                                 class="dockModeSwitch">
                                                 <items>

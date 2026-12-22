@@ -14,12 +14,15 @@ sap.ui.define([
     "sap/m/MessageStrip",
     "sap/m/RadioButton",
     "sap/m/RadioButtonGroup",
+    "sap/m/SegmentedButton",
+    "sap/m/SegmentedButtonItem",
     "sap/m/VBox",
     "sap/m/HBox",
     "sap/m/Title",
     "sap/m/Text",
     "sap/m/Image",
     "sap/ui/core/ListItem",
+    "sap/ui/unified/FileUploader",
     // Registers the <cpi-iflow-viewer> element used for the flow preview
     "iflowstudio/lib/iflow-viewer"
 ], function (
@@ -38,12 +41,15 @@ sap.ui.define([
     MessageStrip,
     RadioButton,
     RadioButtonGroup,
+    SegmentedButton,
+    SegmentedButtonItem,
     VBox,
     HBox,
     Title,
     Text,
     Image,
     ListItem,
+    FileUploader,
     IflowViewer
 ) {
     "use strict";
@@ -108,6 +114,7 @@ sap.ui.define([
                     previewXml: "",
                     generating: false,
                     generated: false,
+                    readonlyImport: false,
                     dirty: false,
                     canUndo: false,
                     flowName: "",
@@ -707,7 +714,7 @@ sap.ui.define([
 
                         oDialog.setBusy(true);
                         try {
-                            if (sChosenName !== oFlow.name) {
+                            if (!oGenerated.rawZipBase64 && sChosenName !== oFlow.name) {
                                 oFlow.name = sChosenName;
                                 oGenerated.flowJson = JSON.stringify(oFlow);
                                 if (this._oWorkingFlowJson) {
@@ -720,7 +727,8 @@ sap.ui.define([
                                 await this._postService("deployFlow", {
                                     prompt: sPrompt || oGenerated.prompt || oGenerated.fileName,
                                     packageId: oSetup.cpi.packageId || null,
-                                    flowJson: oGenerated.flowJson,
+                                    flowJson: oGenerated.rawZipBase64 ? null : oGenerated.flowJson,
+                                    rawZipBase64: oGenerated.rawZipBase64 || null,
                                     draftId: oGenerated.draftId,
                                     resolutions: oGenerated.resolutions,
                                     versionMode: sMode,
@@ -1177,7 +1185,11 @@ sap.ui.define([
             const bRefine = Boolean(
                 oViewModel.getProperty("/generated") &&
                 this._oGenerated &&
-                oViewModel.getProperty("/promptMode") === "refine"
+                oViewModel.getProperty("/promptMode") === "refine" &&
+                (
+                    (!oViewModel.getProperty("/readonlyImport") && this._oGenerated.flowJson) ||
+                    Boolean(oViewModel.getProperty("/previewXml"))
+                )
             );
 
             oViewModel.setProperty("/generating", true);
@@ -1194,7 +1206,12 @@ sap.ui.define([
 
                 if (bRefine) {
                     this._oPendingRefineSnapshot = this._captureFlowSnapshot();
-                    oActionBody.currentFlowJson = this._getEffectiveWorkingFlowJsonString();
+                    if (!oViewModel.getProperty("/readonlyImport") && this._oGenerated.flowJson) {
+                        oActionBody.currentFlowJson = this._getEffectiveWorkingFlowJsonString();
+                    } else {
+                        oActionBody.currentIflwXml = oViewModel.getProperty("/previewXml") || "";
+                        oActionBody.currentFlowName = oViewModel.getProperty("/flowName") || "";
+                    }
                 } else {
                     this._oPendingRefineSnapshot = null;
                 }
@@ -1537,11 +1554,10 @@ sap.ui.define([
             oViewModel.setProperty("/zoomPercent", 100);
             oViewModel.setProperty("/activeTab", "diagram");
             oViewModel.setProperty("/generated", true);
+            oViewModel.setProperty("/readonlyImport", false);
             oViewModel.setProperty("/dirty", Boolean(oMeta.dirty));
             oViewModel.setProperty("/canUndo", this._undoStack.length > 0);
-            if (!oViewModel.getProperty("/promptMode")) {
-                oViewModel.setProperty("/promptMode", "refine");
-            }
+            oViewModel.setProperty("/promptMode", "refine");
 
             const aPending = this._oGenerated.pendingCredentials || [];
             let sText = oMeta.dirty
@@ -1672,6 +1688,7 @@ sap.ui.define([
                 nodeMap: this._cloneJson(this._oNodeMap || {}),
                 preview: this._cloneJson(this._oCurrentPreview || null),
                 flowName: oViewModel.getProperty("/flowName"),
+                readonlyImport: Boolean(oViewModel.getProperty("/readonlyImport")),
                 dirty: oViewModel.getProperty("/dirty"),
                 generatedMessage: oViewModel.getProperty("/generatedMessage"),
                 generatedMessageType: oViewModel.getProperty("/generatedMessageType"),
@@ -1703,6 +1720,7 @@ sap.ui.define([
             const oViewModel = this.getView().getModel("view");
             this._previewSeq = (this._previewSeq || 0) + 1;
             oViewModel.setProperty("/flowName", oSnap.flowName || "");
+            oViewModel.setProperty("/readonlyImport", Boolean(oSnap.readonlyImport));
             oViewModel.setProperty("/previewHtml", this._previewMarkup(this._oCurrentPreview));
             oViewModel.setProperty("/previewXml", this._oCurrentPreview?.xml || "");
             oViewModel.setProperty("/zoomPercent", 100);
@@ -1728,6 +1746,311 @@ sap.ui.define([
             }, 0);
 
             MessageToast.show("Reverted last change.");
+        },
+
+        // ------------------------------------------------------------
+        // Import from Local ZIP / .iflw or Pull from CPI Tenant
+        // ------------------------------------------------------------
+
+        _readBinaryFileAsBase64: function (oFile) {
+            return new Promise((resolve, reject) => {
+                const oReader = new FileReader();
+                oReader.onload = () => {
+                    const sDataUrl = String(oReader.result || "");
+                    resolve(sDataUrl.slice(sDataUrl.indexOf(",") + 1));
+                };
+                oReader.onerror = () => reject(oReader.error || new Error("Could not read file."));
+                oReader.readAsDataURL(oFile);
+            });
+        },
+
+        onOpenImportDialog: function () {
+            const oSetup = this._setupModel().getData();
+            const bTenantConfigured = Boolean(oSetup?.cpi?.configured);
+
+            const oImportModel = new JSONModel({
+                sourceMode: "zip",
+                fileName: "",
+                fileBase64: "",
+                autoArrange: true,
+                packageId: oSetup?.cpi?.packageId || "cpipackage",
+                loadingArtifacts: false,
+                artifactsLoaded: false,
+                artifacts: [],
+                selectedArtifactId: "",
+                selectedVersion: "active",
+                cpiNotice: bTenantConfigured
+                    ? "Load integration flows from your configured CPI package."
+                    : "Configure your CPI tenant credentials in Settings first to pull flows directly from CPI."
+            });
+
+            const oUploader = new FileUploader({
+                width: "100%",
+                fileType: ["zip", "iflw"],
+                placeholder: "Choose a CPI .zip or .iflw file",
+                change: async (oEvent) => {
+                    const oFile = oEvent.getParameter("files")?.[0];
+                    if (!oFile) {
+                        return;
+                    }
+                    if (oFile.size > 10 * 1024 * 1024) {
+                        MessageBox.error("File exceeds the 10 MB limit.");
+                        return;
+                    }
+                    try {
+                        const sBase64 = await this._readBinaryFileAsBase64(oFile);
+                        oImportModel.setProperty("/fileName", oFile.name);
+                        oImportModel.setProperty("/fileBase64", sBase64);
+                    } catch (err) {
+                        MessageBox.error(err.message);
+                    }
+                }
+            });
+
+            const oArtifactCombo = new ComboBox({
+                width: "100%",
+                selectedKey: "{/selectedArtifactId}",
+                placeholder: "Click Load Flows first",
+                showSecondaryValues: true,
+                selectionChange: (e) => {
+                    const oItem = e.getParameter("selectedItem");
+                    const sId = oItem?.getKey();
+                    const oFound = (oImportModel.getProperty("/artifacts") || []).find(a => a.id === sId);
+                    if (oFound) {
+                        oImportModel.setProperty("/selectedArtifactId", oFound.id);
+                    }
+                }
+            });
+
+            const fnLoadArtifacts = async () => {
+                const sPkg = (oImportModel.getProperty("/packageId") || "").trim();
+                if (!sPkg) {
+                    MessageToast.show("Enter a CPI Package ID first.");
+                    return;
+                }
+                oImportModel.setProperty("/loadingArtifacts", true);
+                try {
+                    const oRes = await this._callFunction("listPackageArtifacts", { packageId: sPkg });
+                    const aList = oRes.artifacts || [];
+                    oImportModel.setProperty("/artifacts", aList);
+                    oImportModel.setProperty("/artifactsLoaded", true);
+                    oArtifactCombo.removeAllItems();
+                    aList.forEach(a => oArtifactCombo.addItem(new ListItem({
+                        key: a.id,
+                        text: `${a.name} (${a.id})`,
+                        additionalText: `v${a.version}`
+                    })));
+                    if (aList.length) {
+                        oImportModel.setProperty("/selectedArtifactId", aList[0].id);
+                        oImportModel.setProperty("/cpiNotice", `Found ${aList.length} integration flow(s) in "${sPkg}".`);
+                    } else {
+                        oImportModel.setProperty("/cpiNotice", `No integration flows found in "${sPkg}".`);
+                    }
+                } catch (err) {
+                    oImportModel.setProperty("/cpiNotice", err.message);
+                } finally {
+                    oImportModel.setProperty("/loadingArtifacts", false);
+                }
+            };
+
+            const oZipBox = new VBox({
+                visible: "{= ${/sourceMode} === 'zip' }"
+            });
+            oZipBox.addItem(new Label({ text: "Integration Flow File (.zip or .iflw)", required: true }));
+            oZipBox.addItem(oUploader.addStyleClass("sapUiSmallMarginBottom"));
+            oZipBox.addItem(new Text({
+                visible: "{= !!${/fileName} }",
+                text: "{= 'Ready to import: ' + ${/fileName} }"
+            }).addStyleClass("inspectorFieldHint"));
+
+            const oCpiBox = new VBox({
+                visible: "{= ${/sourceMode} === 'cpi' }"
+            });
+            oCpiBox.addItem(new MessageStrip({
+                text: "{/cpiNotice}",
+                type: bTenantConfigured ? "Information" : "Warning",
+                showIcon: true
+            }).addStyleClass("sapUiSmallMarginBottom"));
+            oCpiBox.addItem(new Label({ text: "CPI Package ID", required: true }));
+            const oPkgRow = new HBox({ width: "100%", alignItems: "Center" });
+            oPkgRow.addItem(new Input({
+                width: "100%",
+                value: "{/packageId}",
+                enabled: bTenantConfigured
+            }).addStyleClass("sapUiTinyMarginEnd"));
+            oPkgRow.addItem(new Button({
+                text: "Load Flows",
+                icon: "sap-icon://refresh",
+                busy: "{/loadingArtifacts}",
+                enabled: bTenantConfigured,
+                press: fnLoadArtifacts
+            }));
+            oCpiBox.addItem(oPkgRow.addStyleClass("sapUiSmallMarginBottom"));
+            oCpiBox.addItem(new Label({ text: "Integration Flow", required: true }));
+            oCpiBox.addItem(oArtifactCombo.addStyleClass("sapUiSmallMarginBottom"));
+            oCpiBox.addItem(new Label({ text: "Version to Pull" }));
+            oCpiBox.addItem(new Input({
+                width: "100%",
+                value: "{/selectedVersion}",
+                placeholder: "active (or e.g. 1.0.2)",
+                enabled: bTenantConfigured
+            }));
+
+            const oContainer = new VBox();
+            oContainer.addItem(new SegmentedButton({
+                width: "100%",
+                selectedKey: "{/sourceMode}",
+                items: [
+                    new SegmentedButtonItem({ key: "zip", text: "Upload .zip / .iflw", icon: "sap-icon://upload" }),
+                    new SegmentedButtonItem({ key: "cpi", text: "Pull from SAP CPI", icon: "sap-icon://cloud" })
+                ]
+            }).addStyleClass("sapUiSmallMarginBottom"));
+            oContainer.addItem(oZipBox);
+            oContainer.addItem(oCpiBox);
+            oContainer.addItem(new CheckBox({
+                text: "Beautify / auto-arrange diagram layout",
+                selected: "{/autoArrange}"
+            }).addStyleClass("sapUiSmallMarginTop"));
+
+            const oDialog = new Dialog({
+                title: "Import Integration Flow",
+                contentWidth: "33rem",
+                content: [oContainer],
+                beginButton: new Button({
+                    text: "Import",
+                    type: "Emphasized",
+                    press: async () => {
+                        const sMode = oImportModel.getProperty("/sourceMode");
+                        const bArrange = Boolean(oImportModel.getProperty("/autoArrange"));
+                        oDialog.setBusy(true);
+                        try {
+                            let oResult;
+                            if (sMode === "zip") {
+                                const sBase64 = oImportModel.getProperty("/fileBase64");
+                                const sName = oImportModel.getProperty("/fileName");
+                                if (!sBase64) {
+                                    MessageToast.show("Select a .zip or .iflw file first.");
+                                    oDialog.setBusy(false);
+                                    return;
+                                }
+                                oResult = await this._callAction("importFlowFromZip", {
+                                    fileName: sName,
+                                    contentBase64: sBase64,
+                                    autoArrange: bArrange
+                                });
+                            } else {
+                                const sArtifactId = oArtifactCombo.getSelectedKey() || oImportModel.getProperty("/selectedArtifactId");
+                                const sPkg = (oImportModel.getProperty("/packageId") || "").trim();
+                                const sVer = (oImportModel.getProperty("/selectedVersion") || "").trim() || "active";
+                                if (!sArtifactId) {
+                                    MessageToast.show("Load and select an integration flow first.");
+                                    oDialog.setBusy(false);
+                                    return;
+                                }
+                                oResult = await this._callAction("importFlowFromCpi", {
+                                    packageId: sPkg,
+                                    artifactId: sArtifactId,
+                                    version: sVer,
+                                    autoArrange: bArrange
+                                });
+                            }
+                            this._applyImportedFlowResult(oResult);
+                            oDialog.close();
+                        } catch (error) {
+                            MessageBox.error(error.message || "Unable to import integration flow.");
+                        } finally {
+                            oDialog.setBusy(false);
+                        }
+                    }
+                }),
+                endButton: new Button({
+                    text: "Cancel",
+                    press: () => oDialog.close()
+                }),
+                afterClose: () => oDialog.destroy()
+            });
+
+            oDialog.addStyleClass("sapUiContentPadding");
+            oDialog.setModel(oImportModel);
+            this.getView().addDependent(oDialog);
+            oDialog.open();
+        },
+
+        _applyImportedFlowResult: function (oResult) {
+            const bEditable = oResult.mode === "editable" && Boolean(oResult.compilerJson);
+            this._undoStack = [];
+            this._invalidJsonFields = new Set();
+            this._oActiveTarget = null;
+            this._oCurrentPreview = oResult.preview || null;
+
+            if (bEditable) {
+                this._applyCompiledFlowResult(
+                    {
+                        flowName: oResult.flowName,
+                        fileName: oResult.fileName,
+                        compilerJson: oResult.compilerJson,
+                        nodeMap: oResult.nodeMap || {},
+                        zipBase64: oResult.zipBase64,
+                        preview: oResult.preview,
+                        pendingCredentials: [],
+                        layoutArranged: true
+                    },
+                    {
+                        prompt: oResult.flowName,
+                        imagesKey: "",
+                        dirty: false,
+                        toast: `Imported "${oResult.flowName}" (${Object.keys(oResult.nodeMap || {}).length ? "ready to edit" : "loaded"}).`
+                    }
+                );
+                return;
+            }
+
+            // Read-only / arrange-preserving mode (contains SAP elements outside compiler schema)
+            this._oGenerated = {
+                prompt: oResult.flowName,
+                imagesKey: "",
+                flowJson: null,
+                rawZipBase64: oResult.zipBase64,
+                zipBase64: oResult.zipBase64,
+                fileName: oResult.fileName,
+                draftId: null,
+                resolutions: "{}",
+                pendingCredentials: []
+            };
+            this._oWorkingFlowJson = null;
+            this._oNodeMap = {};
+
+            IflowViewer.setCurrentPreview(this._oCurrentPreview);
+
+            const oViewModel = this.getView().getModel("view");
+            this._previewSeq = (this._previewSeq || 0) + 1;
+            oViewModel.setProperty("/flowName", oResult.flowName || "ImportedFlow");
+            oViewModel.setProperty("/generatedAt", new Date().toLocaleString());
+            oViewModel.setProperty("/previewHtml", this._previewMarkup(this._oCurrentPreview));
+            oViewModel.setProperty("/previewXml", this._oCurrentPreview?.xml || "");
+            oViewModel.setProperty("/zoomPercent", 100);
+            oViewModel.setProperty("/activeTab", "diagram");
+            oViewModel.setProperty("/generated", true);
+            oViewModel.setProperty("/readonlyImport", true);
+            oViewModel.setProperty("/promptMode", "refine");
+            oViewModel.setProperty("/dirty", false);
+            oViewModel.setProperty("/canUndo", false);
+
+            const aReasons = (oResult.unsupported || []).concat(oResult.warnings || []);
+            oViewModel.setProperty(
+                "/generatedMessage",
+                `Imported "${oResult.flowName}" in View / Beautify / CPI-Push mode (some SAP elements are outside our compiler's schema so interactive inspector editing is locked; AI chat "Update" will still reference this flow): ${aReasons.slice(0, 3).join("; ")}`
+            );
+            oViewModel.setProperty("/generatedMessageType", "Warning");
+
+            const oInspector = this.getView().getModel("inspector");
+            oInspector.setProperty("/visible", false);
+            oInspector.setProperty("/dirty", false);
+            oInspector.setProperty("/error", "");
+            oInspector.setProperty("/selectedBpmnId", "");
+            oInspector.setProperty("/externalizedCount", 0);
+
+            MessageToast.show(`Imported "${oResult.flowName}" (View & CPI push mode).`);
         },
 
         onSelectFlowRoot: function () {
